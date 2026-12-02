@@ -41,13 +41,18 @@ class Andreani_Products_Stats {
 	const VERSION         = '1';
 	const CHILDREN_INLINE = 50;
 
-	const PROGRESS_TRANSIENT = 'andreani_products_progress';
-	const PROGRESS_TTL       = 15;
+	const OPTION_CURSOR   = 'andreani_classify_cursor';
+	const OPTION_PROGRESS = 'andreani_classify_progress';
+	const OPTION_ACTIVITY = 'andreani_classify_activity';
+	const LOCK_OPTION     = 'andreani_classify_lock';
+	const LOCK_TTL        = 60;
+	const STEP_SIZE       = 25;
+	const STEP_SECONDS    = 5;
+	const STALL_AFTER     = 300;
 
 	const CHECK_TRANSIENT = 'andreani_classify_checked';
 	const CHECK_TTL       = 600;
 
-	private static $left_hint  = null;
 	private static $pending    = array();
 	private static $hooked_end = false;
 
@@ -461,56 +466,117 @@ class Andreani_Products_Stats {
 		return $counts;
 	}
 
-	/**
-	 * @return array{done:int,total:int}|null Avance del análisis, o null si terminó.
-	 */
 	public static function finish_small_backfill() {
 		if ( 'yes' !== get_option( self::OPTION_RUNNING, 'no' ) ) {
 			return;
 		}
 
-		global $wpdb;
+		$stored = self::stored_progress();
 
-		$left = (int) $wpdb->get_var( self::scope_sql( 'missing_meta' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-
-		if ( $left <= self::BATCH_SIZE ) {
-			self::run_batch();
-			delete_transient( self::PROGRESS_TRANSIENT );
-			return;
+		if ( $stored['total'] - $stored['done'] <= self::BATCH_SIZE ) {
+			self::run_slice( self::BATCH_SIZE, 0, true );
 		}
-
-		self::$left_hint = $left;
 	}
 
+	/**
+	 * @return array{done:int,total:int,stalled:bool}|null Avance del análisis, o null si terminó.
+	 */
 	public static function progress() {
 		if ( 'yes' !== get_option( self::OPTION_RUNNING, 'no' ) ) {
 			return null;
 		}
 
-		$cached = get_transient( self::PROGRESS_TRANSIENT );
+		$stored   = self::stored_progress();
+		$activity = get_option( self::OPTION_ACTIVITY, array() );
+		$activity = is_array( $activity ) ? $activity : array();
 
-		if ( is_array( $cached ) ) {
-			return $cached;
+		return array(
+			'done'    => min( $stored['done'], $stored['total'] ),
+			'total'   => $stored['total'],
+			'stalled' => self::stalled_from( self::next_batch_at(), isset( $activity['at'] ) ? (int) $activity['at'] : 0, time(), ! empty( $activity['screen'] ) ),
+		);
+	}
+
+	/**
+	 * as_next_scheduled_action devuelve el instante si el lote está pendiente con fecha, false
+	 * si no hay ninguno, y true tanto si está corriendo como si es una acción async pendiente
+	 * (sin fecha): la que encola el plugin. En esos casos solo queda medir cuánto hace que el
+	 * análisis no avanza, o si el último avance lo dio la pantalla y no el lote.
+	 *
+	 * @param int|bool|null $next          Próxima ejecución del lote.
+	 * @param int           $last_activity Último avance registrado (0 si no se sabe).
+	 * @param int           $now           Instante actual.
+	 * @param bool          $screen        El último avance lo dio la pantalla.
+	 */
+	public static function stalled_from( $next, $last_activity, $now, $screen = false ) {
+		if ( empty( $next ) && null !== $next ) {
+			return true;
+		}
+
+		if ( true === $next || null === $next ) {
+			return $screen || $now - (int) $last_activity > self::STALL_AFTER;
+		}
+
+		return $now - (int) $next > self::STALL_AFTER;
+	}
+
+	private static function next_batch_at() {
+		if ( function_exists( 'as_next_scheduled_action' ) && function_exists( 'as_enqueue_async_action' ) ) {
+			return as_next_scheduled_action( self::BATCH_HOOK, array(), 'andreani' );
+		}
+
+		$next = wp_next_scheduled( self::BATCH_HOOK );
+
+		return $next ? (int) $next : false;
+	}
+
+	/**
+	 * El total se cuenta una vez al arrancar el análisis; después solo se suma lo procesado.
+	 *
+	 * @return array{done:int,total:int}
+	 */
+	private static function stored_progress() {
+		$stored = get_option( self::OPTION_PROGRESS, null );
+
+		if ( is_array( $stored ) && isset( $stored['total'], $stored['done'] ) ) {
+			return array(
+				'done'  => (int) $stored['done'],
+				'total' => (int) $stored['total'],
+			);
 		}
 
 		global $wpdb;
 
 		$total = (int) $wpdb->get_var( self::scope_sql( '' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$left  = null !== self::$left_hint ? self::$left_hint : (int) $wpdb->get_var( self::scope_sql( 'missing_meta' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$left  = (int) $wpdb->get_var( self::scope_sql( 'missing_meta' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 
-		self::$left_hint = null;
-
-		$progress = array(
+		$stored = array(
 			'done'  => max( 0, $total - $left ),
 			'total' => $total,
 		);
 
-		set_transient( self::PROGRESS_TRANSIENT, $progress, self::PROGRESS_TTL );
+		update_option( self::OPTION_PROGRESS, $stored, false );
 
-		return $progress;
+		return $stored;
 	}
 
-	private static function scope_sql( $mode, $limit = 0 ) {
+	private static function advance_progress( $processed, $screen ) {
+		$stored = self::stored_progress();
+
+		$stored['done'] += (int) $processed;
+
+		update_option( self::OPTION_PROGRESS, $stored, false );
+		update_option( self::OPTION_ACTIVITY, self::activity( $screen ), false );
+	}
+
+	private static function activity( $screen ) {
+		return array(
+			'at'     => time(),
+			'screen' => (bool) $screen,
+		);
+	}
+
+	private static function scope_sql( $mode, $limit = 0, $after = 0 ) {
 		global $wpdb;
 
 		$select = 'ids' === $mode ? 'SELECT p.ID' : 'SELECT COUNT(*)';
@@ -518,6 +584,10 @@ class Andreani_Products_Stats {
 
 		if ( 'missing_meta' === $mode || 'ids' === $mode ) {
 			$where .= $wpdb->prepare( " AND NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} m WHERE m.post_id = p.ID AND m.meta_key = %s)", self::META_CLASS ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		if ( 'ids' === $mode ) {
+			$where .= $wpdb->prepare( ' AND p.ID > %d', (int) $after );
 		}
 
 		$sql = "{$select} FROM {$wpdb->posts} p WHERE {$where}";
@@ -586,7 +656,9 @@ class Andreani_Products_Stats {
 
 	private static function start_backfill() {
 		update_option( self::OPTION_RUNNING, 'yes', false );
-		delete_transient( self::PROGRESS_TRANSIENT );
+		update_option( self::OPTION_CURSOR, 0, false );
+		update_option( self::OPTION_ACTIVITY, self::activity( false ), false );
+		delete_option( self::OPTION_PROGRESS );
 		self::schedule_batch();
 	}
 
@@ -608,34 +680,164 @@ class Andreani_Products_Stats {
 	 * Clasifica un lote de productos sin meta y se vuelve a encolar hasta terminar.
 	 */
 	public static function run_batch() {
-		global $wpdb;
+		$slice = self::run_slice( self::BATCH_SIZE, 0 );
 
-		$ids = $wpdb->get_col( self::scope_sql( 'ids', self::BATCH_SIZE ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		if ( null === $slice || ! $slice['exhausted'] ) {
+			self::schedule_batch( true );
+		}
+	}
 
-		foreach ( $ids as $id ) {
-			try {
-				$product = wc_get_product( (int) $id );
+	/**
+	 * Un tramo del análisis disparado desde la pantalla: solo avanza si el lote en segundo
+	 * plano está trabado o si se pide expresamente.
+	 *
+	 * @return array{done:int,total:int,finished:bool,stalled:bool,processed:int}
+	 */
+	public static function step( $force = false ) {
+		$before = self::progress();
 
-				if ( $product ) {
-					self::mark_missing( (int) $id );
-					self::store( $product );
-				} else {
-					update_post_meta( (int) $id, self::META_CLASS, self::CLASS_NA );
-					update_post_meta( (int) $id, self::META_MODE, Andreani_Product_Bultos::MODE_SINGLE );
-				}
-			} catch ( \Throwable $e ) {
-				self::flag_unclassifiable( (int) $id, $e );
-			}
+		if ( null === $before ) {
+			return array(
+				'done'      => 0,
+				'total'     => 0,
+				'finished'  => true,
+				'stalled'   => false,
+				'processed' => 0,
+			);
+		}
+
+		$processed = 0;
+
+		if ( $force || $before['stalled'] ) {
+			$slice     = self::run_slice( self::STEP_SIZE, self::STEP_SECONDS, true );
+			$processed = $slice ? $slice['processed'] : 0;
+		}
+
+		$after = self::progress();
+
+		return array(
+			'done'      => $after ? $after['done'] : $before['total'],
+			'total'     => $before['total'],
+			'finished'  => null === $after,
+			'stalled'   => $after ? $after['stalled'] : false,
+			'processed' => $processed,
+		);
+	}
+
+	/**
+	 * @return array{processed:int,exhausted:bool}|null null si otro proceso tiene el lock.
+	 */
+	private static function run_slice( $limit, $seconds, $screen = false ) {
+		if ( ! self::acquire_lock() ) {
+			return null;
+		}
+
+		try {
+			$slice = self::process_slice( $limit, $seconds > 0 ? microtime( true ) + $seconds : 0.0, $screen );
+		} finally {
+			delete_option( self::LOCK_OPTION );
 		}
 
 		self::flush();
-		delete_transient( self::PROGRESS_TRANSIENT );
 
-		if ( count( $ids ) >= self::BATCH_SIZE ) {
-			self::schedule_batch( true );
-			return;
+		if ( $slice['exhausted'] ) {
+			self::complete();
 		}
 
+		return $slice;
+	}
+
+	/**
+	 * Con cursor, los productos que perdieron la meta detrás de él (clear_metas) se recogen
+	 * con una pasada final desde el principio antes de dar el análisis por terminado.
+	 *
+	 * @return array{processed:int,exhausted:bool}
+	 */
+	private static function process_slice( $limit, $deadline, $screen = false ) {
+		global $wpdb;
+
+		$cursor = (int) get_option( self::OPTION_CURSOR, 0 );
+		$ids    = array_map( 'intval', (array) $wpdb->get_col( self::scope_sql( 'ids', $limit, $cursor ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		if ( $cursor > 0 && count( $ids ) < $limit ) {
+			$rest = array_map( 'intval', (array) $wpdb->get_col( self::scope_sql( 'ids', $limit - count( $ids ), 0 ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$ids  = array_values( array_unique( array_merge( $ids, $rest ) ) );
+		}
+
+		$processed = 0;
+		$cut       = false;
+
+		foreach ( $ids as $id ) {
+			if ( $deadline && $processed > 0 && microtime( true ) >= $deadline ) {
+				$cut = true;
+				break;
+			}
+
+			self::classify_pending( $id );
+
+			$cursor = $id;
+			$processed++;
+		}
+
+		if ( $processed > 0 ) {
+			update_option( self::OPTION_CURSOR, $cursor, false );
+			self::advance_progress( $processed, $screen );
+		}
+
+		return array(
+			'processed' => $processed,
+			'exhausted' => ! $cut && count( $ids ) < $limit,
+		);
+	}
+
+	private static function classify_pending( $id ) {
+		try {
+			$product = wc_get_product( $id );
+
+			if ( $product ) {
+				self::mark_missing( $id );
+				self::store( $product );
+			} else {
+				update_post_meta( $id, self::META_CLASS, self::CLASS_NA );
+				update_post_meta( $id, self::META_MODE, Andreani_Product_Bultos::MODE_SINGLE );
+			}
+		} catch ( \Throwable $e ) {
+			self::flag_unclassifiable( $id, $e );
+		}
+	}
+
+	private static function complete() {
 		update_option( self::OPTION_RUNNING, 'no', false );
+		delete_option( self::OPTION_CURSOR );
+		delete_option( self::OPTION_PROGRESS );
+		delete_option( self::OPTION_ACTIVITY );
+
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( self::BATCH_HOOK, array(), 'andreani' );
+		}
+
+		if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+			wp_clear_scheduled_hook( self::BATCH_HOOK );
+		}
+	}
+
+	/**
+	 * add_option falla si la fila ya existe: es el test-and-set atómico que un transient no da.
+	 * El valor es el instante de toma, para soltar el lock de un proceso que murió.
+	 */
+	private static function acquire_lock() {
+		if ( add_option( self::LOCK_OPTION, time(), '', 'no' ) ) {
+			return true;
+		}
+
+		wp_cache_delete( self::LOCK_OPTION, 'options' );
+
+		if ( (int) get_option( self::LOCK_OPTION, 0 ) > time() - self::LOCK_TTL ) {
+			return false;
+		}
+
+		delete_option( self::LOCK_OPTION );
+
+		return (bool) add_option( self::LOCK_OPTION, time(), '', 'no' );
 	}
 }

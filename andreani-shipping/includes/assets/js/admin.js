@@ -3078,6 +3078,13 @@
     $container: null,
     isLoading: false,
     currentParams: { paged: 1, per_page: 10, s: '', service: [], mode: [] },
+    analyzeRunning: false,
+    analyzeInFlight: false,
+    analyzeDrive: false,
+    analyzeTimer: null,
+    analyzeSamples: [],
+    ANALYZE_POLL_MS: 5000,
+    ANALYZE_SAMPLES: 8,
 
     init() {
       this.$container = $('#andreani-products-table-container');
@@ -3089,6 +3096,11 @@
 
     bindEvents() {
       const self = this;
+
+      $(document).on('click', '#andreani-analyze-now', () => {
+        self.analyzeDrive = true;
+        self.startAnalyzeLoop();
+      });
 
       $('#andreani-products-refresh').on('click', (e) => {
         e.preventDefault();
@@ -3348,12 +3360,119 @@
     },
 
     updateAnalyzing(progress) {
-      const $notice = $('#andreani-products-analyzing');
-      if (progress) {
-        $notice.find('[data-analyzing="done"]').text(Number(progress.done).toLocaleString('es-AR'));
-        $notice.find('[data-analyzing="total"]').text(Number(progress.total).toLocaleString('es-AR'));
+      $('#andreani-products-analyzing').prop('hidden', !progress);
+
+      if (!progress) {
+        this.stopAnalyzeLoop();
+        return;
       }
-      $notice.prop('hidden', !progress);
+
+      if (progress.stalled) this.analyzeDrive = true;
+      this.renderAnalyzing(progress);
+      this.startAnalyzeLoop();
+    },
+
+    renderAnalyzing(progress) {
+      const $notice = $('#andreani-products-analyzing');
+      const total = Number(progress.total) || 0;
+      const done = Math.min(Number(progress.done) || 0, total);
+      const pct = total > 0 ? Math.floor(done * 100 / total) : 0;
+
+      $notice.find('[data-analyzing="done"]').text(done.toLocaleString('es-AR'));
+      $notice.find('[data-analyzing="total"]').text(total.toLocaleString('es-AR'));
+      $notice.find('[data-analyzing="percent"]').text(pct + '%');
+      $notice.find('[data-analyzing="bar"]').attr('value', pct);
+      $notice.find('[data-analyzing="hint"]').prop('hidden', !this.analyzeDrive);
+      $('#andreani-analyze-now').prop('disabled', this.analyzeDrive);
+
+      const eta = this.estimateRemaining(done, total);
+      $notice.find('[data-analyzing="eta"]').text(eta).prop('hidden', !eta);
+    },
+
+    estimateRemaining(done, total) {
+      const samples = this.analyzeSamples;
+      const last = samples[samples.length - 1];
+
+      if (last && done < last.done) samples.length = 0;
+      if (!last || done !== last.done) samples.push({ t: Date.now(), done });
+      if (samples.length > this.ANALYZE_SAMPLES) samples.shift();
+
+      if (samples.length < 2) return '';
+
+      const first = samples[0];
+      const latest = samples[samples.length - 1];
+      const seconds = (latest.t - first.t) / 1000;
+      const gained = latest.done - first.done;
+      if (seconds <= 0 || gained <= 0) return '';
+
+      const minutes = Math.ceil(((total - done) / (gained / seconds)) / 60);
+      const i18n = this.config.i18n || {};
+
+      if (minutes <= 1) return i18n.analyze_eta_soon || '';
+      if (minutes >= 90) return (i18n.analyze_eta_hours || '').replace('%d', Math.round(minutes / 60));
+      return (i18n.analyze_eta_minutes || '').replace('%d', minutes);
+    },
+
+    startAnalyzeLoop() {
+      if (this.analyzeRunning) {
+        if (this.analyzeDrive && !this.analyzeInFlight) {
+          clearTimeout(this.analyzeTimer);
+          this.analyzeStep();
+        }
+        return;
+      }
+
+      this.analyzeRunning = true;
+      this.analyzeSamples = [];
+      this.analyzeStep();
+    },
+
+    stopAnalyzeLoop() {
+      clearTimeout(this.analyzeTimer);
+      this.analyzeRunning = false;
+      this.analyzeInFlight = false;
+      this.analyzeDrive = false;
+      this.analyzeSamples = [];
+    },
+
+    analyzeStep() {
+      const self = this;
+      self.analyzeInFlight = true;
+
+      $.post(self.config.ajax_url || ajaxurl, {
+        action: 'andreani_classify_step',
+        nonce: self.config.nonce_products_table,
+        force: self.analyzeDrive ? 1 : 0,
+      })
+        .done((res) => {
+          self.analyzeInFlight = false;
+          if (!res.success) {
+            self.stopAnalyzeLoop();
+            return;
+          }
+
+          const data = res.data;
+          if (data.finished) {
+            self.stopAnalyzeLoop();
+            $('#andreani-products-analyzing').prop('hidden', true);
+            const reload = () => (self.isLoading ? setTimeout(reload, 500) : self.loadTable());
+            reload();
+            return;
+          }
+
+          if (data.stalled) self.analyzeDrive = true;
+          self.renderAnalyzing(data);
+          self.analyzeNext(data.processed > 0 ? 0 : self.ANALYZE_POLL_MS);
+        })
+        .fail(() => {
+          self.analyzeInFlight = false;
+          self.analyzeNext(self.ANALYZE_POLL_MS * 2);
+        });
+    },
+
+    analyzeNext(delay) {
+      clearTimeout(this.analyzeTimer);
+      this.analyzeTimer = setTimeout(() => this.analyzeStep(), delay);
     },
 
     showLoader() {

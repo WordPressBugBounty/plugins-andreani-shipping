@@ -23,12 +23,29 @@ defined( 'ABSPATH' ) || exit;
 	$counts    = Andreani_Products_Stats::get_counts();
 	$analyzing = Andreani_Products_Stats::progress();
 	?>
-	<p id="andreani-products-analyzing" class="andreani-products-inline-msg andreani-products-inline-msg--info" <?php echo $analyzing ? '' : 'hidden'; ?>>
-		<?php
-		/* translators: 1: productos analizados, 2: total de productos */
-		printf( esc_html__( 'Analizando tu catálogo… (%1$s de %2$s)', 'andreani-shipping' ), '<span data-analyzing="done">' . esc_html( number_format_i18n( $analyzing ? $analyzing['done'] : 0 ) ) . '</span>', '<span data-analyzing="total">' . esc_html( number_format_i18n( $analyzing ? $analyzing['total'] : 0 ) ) . '</span>' );
-		?>
-	</p>
+	<?php
+	$analyzing_done  = $analyzing ? (int) $analyzing['done'] : 0;
+	$analyzing_total = $analyzing ? (int) $analyzing['total'] : 0;
+	$analyzing_pct   = $analyzing_total > 0 ? (int) floor( $analyzing_done * 100 / $analyzing_total ) : 0;
+	?>
+	<div id="andreani-products-analyzing" class="andreani-products-inline-msg andreani-products-inline-msg--info andreani-analyzing" role="status" <?php echo $analyzing ? '' : 'hidden'; ?>>
+		<div class="andreani-analyzing__head">
+			<strong><?php esc_html_e( 'Analizando tu catálogo…', 'andreani-shipping' ); ?></strong>
+			<span class="andreani-analyzing__percent" data-analyzing="percent"><?php echo esc_html( $analyzing_pct ); ?>%</span>
+		</div>
+		<progress class="andreani-analyzing__bar" data-analyzing="bar" max="100" value="<?php echo esc_attr( $analyzing_pct ); ?>" aria-label="<?php esc_attr_e( 'Avance del análisis del catálogo', 'andreani-shipping' ); ?>"></progress>
+		<div class="andreani-analyzing__foot">
+			<span>
+				<?php
+				/* translators: 1: productos analizados, 2: total de productos */
+				printf( esc_html__( '%1$s de %2$s productos', 'andreani-shipping' ), '<span data-analyzing="done">' . esc_html( number_format_i18n( $analyzing_done ) ) . '</span>', '<span data-analyzing="total">' . esc_html( number_format_i18n( $analyzing_total ) ) . '</span>' );
+				?>
+			</span>
+			<span class="andreani-analyzing__eta" data-analyzing="eta" hidden></span>
+			<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm andreani-analyzing__now" id="andreani-analyze-now"><?php esc_html_e( 'Analizar ahora', 'andreani-shipping' ); ?></button>
+		</div>
+		<p class="andreani-analyzing__hint" data-analyzing="hint" hidden><?php esc_html_e( 'Podés salir de esta pantalla: el análisis retoma donde quedó.', 'andreani-shipping' ); ?></p>
+	</div>
 	<form method="get" id="andreani-products-form">
 		<input type="hidden" name="page" value="andreani-products" />
 

@@ -308,6 +308,69 @@
 	border: 1px solid var(--andr-color-error);
 }
 
+/* --- Análisis del catálogo en curso --- */
+
+.andreani-analyzing {
+	display: flex;
+	flex-direction: column;
+	gap: var(--andr-sp-2);
+}
+
+.andreani-analyzing[hidden] {
+	display: none;
+}
+
+.andreani-analyzing__head,
+.andreani-analyzing__foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--andr-sp-2) var(--andr-sp-3);
+}
+
+.andreani-analyzing__head {
+	justify-content: space-between;
+}
+
+.andreani-analyzing__percent {
+	font-weight: var(--andr-fw-semibold);
+}
+
+.andreani-analyzing__bar {
+	appearance: none;
+	-webkit-appearance: none;
+	display: block;
+	width: 100%;
+	height: var(--andr-sp-2);
+	border: 0;
+	border-radius: var(--andr-radius-pill);
+	background: var(--andr-color-surface);
+	overflow: hidden;
+}
+
+.andreani-analyzing__bar::-webkit-progress-bar {
+	background: var(--andr-color-surface);
+}
+
+.andreani-analyzing__bar::-webkit-progress-value {
+	background: var(--andr-color-brand);
+	border-radius: var(--andr-radius-pill);
+	transition: width var(--andr-transition-fast);
+}
+
+.andreani-analyzing__bar::-moz-progress-bar {
+	background: var(--andr-color-brand);
+	border-radius: var(--andr-radius-pill);
+}
+
+.andreani-analyzing__now {
+	margin-left: auto;
+}
+
+.andreani-analyzing__hint {
+	margin: 0;
+}
+
 /* --- Per-page: mismo look que envíos (botón activo rojo). El CSS base está
    scopeado a .andreani-shipments-wrap, así que lo replicamos para products. --- */
 .andreani-products-wrap .andreani-per-page {

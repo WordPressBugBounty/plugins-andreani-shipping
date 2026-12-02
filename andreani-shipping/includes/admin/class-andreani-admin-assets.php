@@ -263,6 +263,11 @@ class Andreani_Admin_Assets {
 				'print_save_success'       => __( 'Configuración de impresión guardada.', 'andreani-shipping' ),
 				'print_save_error'         => __( 'No se pudo guardar la configuración de impresión.', 'andreani-shipping' ),
 				'products_error'           => __( 'Error al cargar los productos. Intentá de nuevo.', 'andreani-shipping' ),
+				'analyze_eta_soon'         => __( 'quedan menos de 1 min', 'andreani-shipping' ),
+				/* translators: %d: minutos */
+				'analyze_eta_minutes'      => __( 'quedan ~%d min', 'andreani-shipping' ),
+				/* translators: %d: horas */
+				'analyze_eta_hours'        => __( 'quedan ~%d h', 'andreani-shipping' ),
 				'save_dims_loading'        => __( 'Guardando…', 'andreani-shipping' ),
 				'save_dims_success'        => __( 'Dimensiones guardadas.', 'andreani-shipping' ),
 				'save_dims_error'          => __( 'Error al guardar las dimensiones.', 'andreani-shipping' ),

@@ -5,7 +5,7 @@ Copyright: 2025 Andreani.com
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.14
+Stable tag: 1.8.15
 Contributors: integracionandreani
 Donate link:
 Tags: woocommerce, shipping, andreani, envio, etiquetas
@@ -375,6 +375,10 @@ La actualización a 1.5.0 es transparente — el upgrader corre automáticamente
 * El checkbox *Forzar carga de assets*: **sigue funcionando** pero casi nunca es necesario. Úsalo solo como último recurso.
 
 == Changelog ==
+
+= 1.8.15 =
+* Corregido: el análisis del catálogo en Mis productos avanza desde la pantalla cuando el sitio no ejecuta las tareas en segundo plano
+* Mejorado: barra de progreso con porcentaje y tiempo estimado, y botón para analizar ahora
 
 = 1.8.14 =
 * Corregido: la caja guardada en Paquetes guardados ahora solo se recomienda: la cotización y el alta usan las medidas de los productos

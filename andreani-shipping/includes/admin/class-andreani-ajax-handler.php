@@ -38,6 +38,7 @@ class Andreani_Ajax_Handler {
 		add_action( 'wp_ajax_andreani_get_print_settings', array( $this, 'handle_get_print_settings' ) );
 		add_action( 'wp_ajax_andreani_save_print_settings', array( $this, 'handle_save_print_settings' ) );
 		add_action( 'wp_ajax_andreani_products_table', array( $this, 'handle_products_table' ) );
+		add_action( 'wp_ajax_andreani_classify_step', array( $this, 'handle_classify_step' ) );
 		add_action( 'wp_ajax_andreani_save_product_dims', array( $this, 'handle_save_product_dims' ) );
 		add_action( 'wp_ajax_andreani_bulk_overflow', array( $this, 'handle_bulk_overflow' ) );
 		add_action( 'wp_ajax_andreani_bulk_package', array( $this, 'handle_bulk_package' ) );
@@ -470,6 +471,18 @@ class Andreani_Ajax_Handler {
 			'counts'      => Andreani_Products_Stats::get_counts(),
 			'analyzing'   => Andreani_Products_Stats::progress(),
 		) );
+	}
+
+	public function handle_classify_step() {
+		check_ajax_referer( 'andreani_products_table', 'nonce' );
+
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			wp_send_json_error( array( 'message' => __( 'No tenes permisos.', 'andreani-shipping' ) ), 403 );
+		}
+
+		$force = isset( $_POST['force'] ) && 1 === absint( wp_unslash( $_POST['force'] ) );
+
+		wp_send_json_success( Andreani_Products_Stats::step( $force ) );
 	}
 
 	public function handle_sim_search() {
