@@ -28,8 +28,12 @@ if ( ! empty( $item['sku'] ) ) {
 	$measures_text = trim( $measures_text . ' · ' . sprintf( __( 'SKU %s', 'andreani-shipping' ), $item['sku'] ), ' ·' );
 }
 $pack      = Andreani_Products_List::pack_cell( $is_multibulto ? array_merge( $item, array( 'box' => null ) ) : $item );
-$pack_text = ( $pack['store'] || $pack['deleted'] ) ? $pack['label'] : trim( $pack['label'] . ' ' . str_replace( ' cm', '', $pack['dims'] ) );
-$pack_tone = $pack['deleted'] ? 'warning' : ( $pack['store'] ? 'success' : 'neutral' );
+$pack_text = ( $pack['assigned'] || $pack['deleted'] ) ? $pack['label'] : trim( $pack['label'] . ' ' . str_replace( ' cm', '', $pack['dims'] ) );
+if ( $pack['store'] && ! $pack['assigned'] ) {
+	/* translators: %s: nombre de un paquete guardado */
+	$pack_text = sprintf( __( 'Sugerida: %s', 'andreani-shipping' ), $pack['label'] );
+}
+$pack_tone = $pack['deleted'] ? 'warning' : ( $pack['assigned'] ? 'success' : 'neutral' );
 $how       = Andreani_Products_List::how_cell( $item );
 $show_bigger = ! $is_missing && ( $is_multibulto || 'bigger' === $item['state'] );
 $bigger_from = Andreani_Products_List::bigger_from( $item );
@@ -73,12 +77,11 @@ $bigger_from = Andreani_Products_List::bigger_from( $item );
 				<span class="andreani-product-item__meta"<?php echo $multibox ? ' title="' . esc_attr( $multibox['title'] ) . '"' : ''; ?>><?php echo '' === $measures_text ? '&mdash;' : esc_html( $measures_text ); ?></span>
 			</div>
 		</div>
-		<div class="andreani-product-item__how">
-			<?php echo Andreani_Product_Bultos::art( $how['art'], array( 44, 36 ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+		<div class="andreani-product-item__how" title="<?php echo esc_attr( $how['title'] ); ?>">
 			<span class="andreani-how">
-				<span class="andreani-how__text"><?php echo esc_html( $how['text'] ); ?></span>
-				<?php if ( '' !== $how['note'] ) : ?>
-					<span class="andreani-how__note"><?php echo esc_html( $how['note'] ); ?></span>
+				<span class="andreani-how__text<?php echo 1 === $how['capacity'] ? ' andreani-how__text--tenue' : ''; ?>"><?php echo esc_html( $how['label'] ); ?></span>
+				<?php if ( '' !== $how['sub'] ) : ?>
+					<span class="andreani-how__note"><?php echo esc_html( $how['sub'] ); ?></span>
 				<?php endif; ?>
 			</span>
 		</div>
@@ -92,7 +95,6 @@ $bigger_from = Andreani_Products_List::bigger_from( $item );
 		<div class="andreani-product-item__state">
 			<?php if ( $is_missing ) : ?>
 				<span class="andr-badge andr-badge--warning"><?php echo esc_html( $strings['status_missing'] ); ?></span>
-				<span class="andr-btn andr-btn--primary andr-btn--sm andreani-product-item__complete"><?php esc_html_e( 'Completar', 'andreani-shipping' ); ?></span>
 			<?php elseif ( $show_bigger ) : ?>
 				<span class="andr-badge andr-badge--info"><?php echo Andreani_Product_Bultos::service_icon( 'bigger' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?><?php esc_html_e( 'Bigger', 'andreani-shipping' ); ?></span>
 				<?php if ( '' !== $item['reason'] ) : ?>
@@ -103,6 +105,17 @@ $bigger_from = Andreani_Products_List::bigger_from( $item );
 				<?php if ( $bigger_from ) : ?>
 					<span class="andreani-product-item__service-note"><?php echo esc_html( sprintf( $strings['grid_bigger_from'], $bigger_from ) ); ?></span>
 				<?php endif; ?>
+			<?php endif; ?>
+		</div>
+		<div class="andreani-product-item__cart">
+			<?php if ( $is_missing ) : ?>
+				<span class="andr-btn andr-btn--primary andr-btn--sm andreani-product-item__complete"><?php esc_html_e( 'Completar', 'andreani-shipping' ); ?></span>
+			<?php else : ?>
+				<?php /* translators: %s: nombre del producto */ $add_label = sprintf( __( 'Agregar %s al carrito de prueba', 'andreani-shipping' ), $item['name'] ); ?>
+				<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm andreani-cart-add" title="<?php echo esc_attr( $add_label ); ?>" aria-label="<?php echo esc_attr( $add_label ); ?>">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2.5 3.5h2.6l2.4 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.2l1.7-7.3H6.1"/></svg>
+					<span class="andreani-cart-add__qty">+</span>
+				</button>
 			<?php endif; ?>
 		</div>
 		<svg class="andreani-product-item__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>

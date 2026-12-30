@@ -40,6 +40,32 @@ class Andreani_Novedades {
 	public static function items() {
 		return array(
 			array(
+				'id'      => 'origen-bigger',
+				'version' => '1.9.0',
+				'titulo'  => __( 'Nuevo: elegí desde qué sucursal salen tus envíos Bigger', 'andreani-shipping' ),
+				'texto'   => __( 'Te recomendamos la más cercana que los recibe y podés cambiarla.', 'andreani-shipping' ),
+				'accion'  => __( 'Ver mi origen', 'andreani-shipping' ),
+				'anchor'  => 'andr-panel-origen',
+				'extras'  => array(
+					array(
+						'titulo' => __( 'Ver mis envíos, renovado', 'andreani-shipping' ),
+						'texto'  => __( 'Un solo estado por envío, con filtros por fecha, estado y servicio.', 'andreani-shipping' ),
+						'accion' => __( 'Ver mis envíos', 'andreani-shipping' ),
+						'page'   => 'andreani-shipping',
+					),
+					array(
+						'titulo' => __( 'Carrito de prueba', 'andreani-shipping' ),
+						'texto'  => __( 'Armá un pedido de ejemplo y mirá en qué cajas viaja, con qué servicio y cuánto cuesta.', 'andreani-shipping' ),
+						'accion' => __( 'Probar en Mis productos', 'andreani-shipping' ),
+						'page'   => 'andreani-products',
+					),
+					array(
+						'titulo' => __( 'Dónde despachar un Bigger', 'andreani-shipping' ),
+						'texto'  => __( 'El detalle del envío te dice a qué sucursal llevarlo.', 'andreani-shipping' ),
+					),
+				),
+			),
+			array(
 				'id'      => 'promociones-envio',
 				'version' => '1.8.6',
 				'titulo'  => __( 'Nuevo: promociones de envío', 'andreani-shipping' ),
@@ -96,6 +122,10 @@ class Andreani_Novedades {
 	 * @return string
 	 */
 	public static function url_for( array $item ) {
+		if ( ! empty( $item['anchor'] ) ) {
+			return Andreani_Admin_Menu::get_instance()->get_andreani_settings_url() . '#' . $item['anchor'];
+		}
+
 		if ( ! empty( $item['page'] ) ) {
 			return admin_url( 'admin.php?page=' . $item['page'] );
 		}

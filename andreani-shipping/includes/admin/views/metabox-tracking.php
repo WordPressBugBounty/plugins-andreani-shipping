@@ -27,7 +27,7 @@ $shipments_url = add_query_arg(
 	<?php endif; ?>
 
 	<div class="andreani-metabox__status-row">
-		<span class="andr-status andr-status--dot andr-status--sm andr-status--<?php echo esc_attr( str_replace( '_', '-', $data['status_key'] ) ); ?>"><?php echo esc_html( $data['status_text'] ); ?></span>
+		<span class="andr-status andr-status--dot andr-status--sm <?php echo esc_attr( Andreani_Shipment_Status::css_class( $data['status_key'] ) ); ?>"><?php echo esc_html( $data['status_text'] ); ?></span>
 		<span class="andreani-metabox__meta"><?php echo esc_html( $data['service_text'] ); ?></span>
 	</div>
 

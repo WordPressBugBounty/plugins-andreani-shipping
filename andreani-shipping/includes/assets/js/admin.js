@@ -4,6 +4,8 @@
 (function($) {
   'use strict';
 
+  const ORIGEN_VISIBLES = 5;
+
   /* --- Shared utility --- */
   function escapeHtml(str) {
     const div = document.createElement('div');
@@ -13,12 +15,6 @@
 
   function escapeAttr(str) {
     return escapeHtml(String(str == null ? '' : str)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-
-  function howHtml(mode, text) {
-    const art = { apilado: 'apilado', multibulto: 'piezas' }[mode];
-    const icon = art ? '<svg class="andreani-how__icon" data-andr-icon="' + art + '" aria-hidden="true" focusable="false"></svg>' : '';
-    return text ? '<span class="andreani-how andreani-how--inline">' + icon + escapeHtml(text) + '</span>' : '';
   }
 
   /* ========================================
@@ -73,10 +69,6 @@
         + '</div>';
     },
 
-    loading($box) {
-      AndreaniLoader.show($box.prop('hidden', false), { size: 'sm', text: (this.config().i18n || {}).quote_loading });
-    },
-
     rates($box, rates, skipped) {
       const cheapest = rates.length > 1 ? Math.min.apply(null, rates.map((r) => parseFloat(r.cost) || 0)) : null;
       let marked = false;
@@ -85,7 +77,7 @@
         ? '<div class="andr-dispatch__warnbox">' + escapeHtml(this.t('sim_skipped') + ' ' + skipped.join(', ')) + '</div>'
         : '';
 
-      $box.removeAttr('aria-busy').html(rates.map((r) => {
+      $box.removeAttr('aria-busy').removeClass('andr-stale').html(rates.map((r) => {
         const isCheapest = !marked && cheapest !== null && (parseFloat(r.cost) || 0) === cheapest;
         marked = marked || isCheapest;
         return this.card(r, isCheapest);
@@ -93,7 +85,7 @@
     },
 
     error($box, message) {
-      $box.removeAttr('aria-busy').html('<div class="andr-dispatch__warnbox">' + escapeHtml(message) + '</div>').prop('hidden', false);
+      $box.removeAttr('aria-busy').removeClass('andr-stale').html('<div class="andr-dispatch__warnbox">' + escapeHtml(message) + '</div>').prop('hidden', false);
     },
 
     show($box, res, xhr) {
@@ -228,8 +220,9 @@
       const $cp = $('input[id*="cp_origen"]');
       if (!$cp.length) return;
 
-      const $status = $('<div class="andreani-cp-status"></div>');
-      $cp.closest('td, fieldset').append($status);
+      const $status = $('<div class="andreani-cp-status" role="alert"></div>');
+      const $campo = $cp.closest('.andreani-origen-campo');
+      ($campo.length ? $campo : $cp.closest('td, fieldset')).append($status);
 
       // Si el back marcó el CP como inválido, mostrar warning al cargar (solo si hay un CP guardado)
       if (this.config.cp_origen_saved && this.config.cp_origen_valid === 'no') {
@@ -279,37 +272,67 @@
     },
 
     /* --- Sucursal de origen --- */
-    origenRequest: null,
+    origenRequests: {},
     origenTimer: null,
     origenPostcode: '',
 
     initOrigen() {
-      const $lista = $('[data-andreani-origen-lista]');
+      const $despacho = $('[data-andreani-despacho]');
       const $cp = $('input[id*="cp_origen"]');
-      if (!$lista.length || !$cp.length) return;
+      if (!$despacho.length || !$cp.length) return;
 
       this.origenPostcode = String($cp.val() || '').trim();
-      this.initOrigenBuscador($lista);
+      const listas = $despacho.find('[data-andreani-origen-lista]').toArray().map((el) => $(el));
+      listas.forEach(($l) => this.initOrigenTarjeta($l));
+      $despacho.addClass('andreani-despacho--js');
+
+      const guardado = this.origenPostcode;
+      const valido = (cp) => /^\d{4}$/.test(cp) || /^[A-Za-z]\d{4}[A-Za-z]{3}$/.test(cp);
+      this.initOrigenDireccion($cp, valido);
 
       const refresh = () => {
         const postcode = String($cp.val() || '').trim();
         if (postcode === this.origenPostcode) return;
         this.origenPostcode = postcode;
+        this.errorCpOrigen('');
 
-        if (!postcode) {
-          this.renderOrigenEstado($lista, 'vacio', this.i18n('origen_vacio', 'Cargá tu código postal de origen para ver las sucursales disponibles.'));
+        if (!guardado) {
+          if (valido(postcode)) listas.forEach(($l) => this.loadOrigenSucursales($l, postcode));
+          else if (postcode) this.errorCpOrigen(this.i18n('origen_cp_invalido', 'El código postal no tiene un formato válido (ej: 1425 o C1425ABC).'));
           return;
         }
 
-        if (!/^\d{4}$/.test(postcode) && !/^[A-Za-z]\d{4}[A-Za-z]{3}$/.test(postcode)) {
-          this.renderOrigenEstado($lista, 'vacio', this.i18n('origen_cp_invalido', 'El código postal no tiene un formato válido (ej: 1425 o C1425ABC).'));
+        this.restaurarOrigen(listas);
+        if (postcode === guardado) return;
+
+        if (!valido(postcode)) {
+          this.errorCpOrigen(this.i18n('origen_cp_invalido', 'El código postal no tiene un formato válido (ej: 1425 o C1425ABC).'));
           return;
         }
-
-        this.loadOrigenSucursales($lista, postcode);
+        this.preguntarOrigen(listas, postcode);
       };
 
-      $cp.on('input', () => {
+      $('[data-andreani-cp-usar]').on('click', () => {
+        $('[data-andreani-cp-respuesta]').val('usar');
+        $('[data-andreani-cp-aviso]').prop('hidden', true);
+        listas.forEach(($l) => {
+          this.bloqueOrigen($l).data('origen-original', {
+            html: $l.html(),
+            valor: String($l.find('input[type="radio"]:checked').val() || '')
+          });
+          this.loadOrigenSucursales($l, this.origenPostcode);
+        });
+      });
+
+      $('[data-andreani-cp-dejar]').on('click', () => {
+        $('[data-andreani-cp-aviso]').prop('hidden', true);
+        $despacho.find('[data-andreani-origen-badge]')
+          .text(this.i18n('origen_elegida', 'Elegida por vos'))
+          .removeClass('andr-badge--success')
+          .addClass('andr-badge--info');
+      });
+
+      $cp.on('input change', () => {
         clearTimeout(this.origenTimer);
         this.origenTimer = setTimeout(refresh, 1000);
       });
@@ -320,23 +343,248 @@
       });
     },
 
+    errorCpOrigen(mensaje) {
+      $('.andreani-cp-status')
+        .removeClass('andreani-cp-status--success')
+        .toggleClass('andreani-cp-status--error', Boolean(mensaje))
+        .text(mensaje)
+        .toggle(Boolean(mensaje));
+    },
+
+    restaurarOrigen(listas) {
+      $('[data-andreani-cp-aviso]').prop('hidden', true);
+      $('[data-andreani-cp-respuesta]').val('');
+
+      listas.forEach(($lista) => {
+        const $bloque = this.bloqueOrigen($lista);
+        const original = $bloque.data('origen-original');
+        if (original) {
+          const clave = this.esOrigenBigger($lista) ? '1' : '0';
+          if (this.origenRequests[clave]) this.origenRequests[clave].abort();
+          $lista.html(original.html);
+          $lista.find('input[type="radio"]').filter(function () { return $(this).val() === original.valor; }).prop('checked', true);
+          $bloque.removeData('origen-original').removeClass('andreani-despacho__bloque--sin-lista');
+          $bloque.find('[data-andreani-origen-estado]').empty().prop('hidden', true);
+          $bloque.find('[data-andreani-origen-resumen]').prop('hidden', false);
+          this.syncOrigenBuscador($lista);
+        }
+        this.actualizarResumenOrigen($lista);
+      });
+    },
+
+    preguntarOrigen(listas, postcode) {
+      const conLista = listas.filter(($l) => $l.find('input[type="radio"]').length);
+      const pedidos = conLista.map(($lista) => $.post(ajaxurl, {
+        action: 'andreani_origen_default',
+        nonce: this.config.nonce_origen_default,
+        postcode: postcode,
+        bigger: this.esOrigenBigger($lista) ? '1' : '0'
+      }));
+      const fallo = () => this.errorCpOrigen(this.i18n('origen_error', 'No pudimos traer las sucursales. Probá de nuevo en unos minutos.'));
+
+      $.when(...pedidos).then((...respuestas) => {
+        if (this.origenPostcode !== postcode) return;
+
+        const datos = (pedidos.length === 1 ? [respuestas[0]] : respuestas.map((r) => r[0]))
+          .map((res) => (res && res.success && res.data) || {});
+        if (!datos.length || datos.some((d) => !d.codigo)) {
+          fallo();
+          return;
+        }
+
+        const filas = [];
+        conLista.forEach(($lista, i) => {
+          const $elegida = $lista.find('input[type="radio"]:checked');
+          const codigo = String($elegida.val() || $elegida.closest('.andreani-origen-opcion').attr('data-codigo') || '');
+          if (codigo === String(datos[i].codigo)) return;
+
+          const servicio = this.esOrigenBigger($lista)
+            ? this.i18n('origen_para_bigger', 'Envíos grandes')
+            : this.i18n('origen_para_paqueteria', 'Paquetería');
+          const actual = this.bloqueOrigen($lista).find('[data-andreani-origen-nombre]').text();
+
+          filas.push($('<li></li>').text(servicio + ': ' + actual + ' → ' + datos[i].nombre));
+        });
+
+        if (!filas.length) {
+          if (conLista.length === listas.length) $('[data-andreani-cp-respuesta]').val('usar');
+          return;
+        }
+
+        $('[data-andreani-cp-cambios]').empty().append(filas);
+        $('[data-andreani-cp-aviso]').prop('hidden', false);
+      }, fallo);
+    },
+
+    initOrigenDireccion($cp, valido) {
+      const $dir = $('[data-andreani-origen-dir]');
+      const $editar = $dir.find('[data-andreani-dir-editar]');
+      const abrir = () => {
+        $dir.addClass('andreani-origen-dir--abierta');
+        $editar.attr('aria-expanded', 'true');
+      };
+
+      $dir.addClass('andreani-origen-dir--js');
+      if ($dir.attr('data-error') === '1') {
+        abrir();
+        $cp.trigger('focus');
+      }
+
+      $editar.on('click', () => {
+        abrir();
+        $dir.find('input[type="text"]').first().trigger('focus');
+      });
+
+      $dir.find('[data-andreani-dir-listo]').on('click', () => {
+        const campo = (nombre) => String($('#andreani_origen_' + nombre).val() || '').trim();
+        const cp = String($cp.val() || '').trim();
+        if (!campo('calle') || !campo('numero') || !campo('localidad') || !valido(cp)) return;
+
+        $dir.find('[data-andreani-dir-linea]').text([campo('calle') + ' ' + campo('numero'), campo('localidad'), 'CP ' + cp].join(', '));
+        $dir.addClass('andreani-origen-dir--completa').removeClass('andreani-origen-dir--abierta');
+        $editar.attr('aria-expanded', 'false').trigger('focus');
+      });
+    },
+
+    bloqueOrigen($lista) {
+      return $lista.closest('[data-andreani-origen-bloque]');
+    },
+
+    esOrigenBigger($lista) {
+      return String(this.bloqueOrigen($lista).attr('data-bigger')) === '1';
+    },
+
+    sufijoOrigen($lista) {
+      return this.esOrigenBigger($lista) ? '_bigger' : '';
+    },
+
+    initOrigenTarjeta($lista) {
+      const $bloque = this.bloqueOrigen($lista);
+      const $input = $bloque.find('[data-andreani-origen-filtro]');
+
+      $input.on('keydown', (e) => {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+      $input.on('input search', () => this.filtrarOrigenOpciones($lista));
+
+      $bloque.on('click', '[data-andreani-origen-cambiar]', () => {
+        if ($bloque.hasClass('andreani-despacho__bloque--abierto')) {
+          this.cancelarOrigen($lista, true);
+        } else {
+          this.abrirOrigen($lista);
+        }
+      });
+      $bloque.on('click', '[data-andreani-origen-cancelar]', () => this.cancelarOrigen($lista, true));
+
+      $bloque.on('keydown', (e) => {
+        if (e.key !== 'Escape' || !$bloque.hasClass('andreani-despacho__bloque--abierto')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.cancelarOrigen($lista, true);
+      });
+
+      // detail > 0 es un click real: las flechas del teclado tambien disparan click en el radio y cerrarian la tarjeta.
+      $lista.on('click', '.andreani-origen-opcion', (e) => {
+        if ($(e.target).closest('a').length || !e.originalEvent || e.originalEvent.detail === 0) return;
+        setTimeout(() => this.confirmarOrigen($lista), 0);
+      });
+      $lista.on('keydown', 'input[type="radio"]', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        this.confirmarOrigen($lista);
+      });
+      $lista.on('keyup', 'input[type="radio"]', (e) => {
+        if (e.key === ' ') this.confirmarOrigen($lista);
+      });
+      $lista.on('change', 'input[type="radio"]', () => this.actualizarResumenOrigen($lista));
+
+      // El link vive dentro del <label>: sin esto, abrirlo tambien marca el radio.
+      $lista.on('click', '.andreani-origen-opcion__mapa', (e) => e.stopPropagation());
+
+      this.syncOrigenBuscador($lista);
+    },
+
+    abrirOrigen($lista) {
+      const $bloque = this.bloqueOrigen($lista);
+      $bloque.siblings('.andreani-despacho__bloque--abierto').each((i, el) => {
+        this.cancelarOrigen($(el).find('[data-andreani-origen-lista]'), false);
+      });
+
+      $bloque.data('origen-previo', String($lista.find('input[type="radio"]:checked').val() || ''));
+      $bloque.addClass('andreani-despacho__bloque--abierto');
+      $bloque.find('[data-andreani-origen-cambiar]').attr('aria-expanded', 'true');
+      this.syncOrigenBuscador($lista);
+      $bloque.find('[data-andreani-origen-filtro]').trigger('focus');
+    },
+
+    cerrarOrigen($lista, devolverFoco) {
+      const $bloque = this.bloqueOrigen($lista);
+      if (!$bloque.hasClass('andreani-despacho__bloque--abierto')) return;
+
+      $bloque.removeClass('andreani-despacho__bloque--abierto');
+      const $boton = $bloque.find('[data-andreani-origen-cambiar]').attr('aria-expanded', 'false');
+      if (devolverFoco) $boton.trigger('focus');
+    },
+
+    cancelarOrigen($lista, devolverFoco) {
+      const previo = this.bloqueOrigen($lista).data('origen-previo');
+      $lista.find('input[type="radio"]')
+        .filter(function () { return $(this).val() === previo; })
+        .prop('checked', true);
+      this.actualizarResumenOrigen($lista);
+      this.cerrarOrigen($lista, devolverFoco);
+    },
+
+    confirmarOrigen($lista) {
+      this.actualizarResumenOrigen($lista);
+      this.cerrarOrigen($lista, true);
+    },
+
+    actualizarResumenOrigen($lista) {
+      const $elegida = $lista.find('input[type="radio"]:checked');
+      if (!$elegida.length) return;
+
+      const $bloque = this.bloqueOrigen($lista);
+      const $opcion = $elegida.closest('.andreani-origen-opcion');
+      const codigo = String($elegida.val() || '');
+      const direccion = $opcion.find('.andreani-origen-opcion__direccion').text();
+
+      $bloque.find('[data-andreani-origen-nombre]').text($opcion.find('.andreani-origen-opcion__nombre').text());
+      $bloque.find('[data-andreani-origen-direccion]').text(direccion).attr('title', direccion);
+      $bloque.find('[data-andreani-origen-badge]')
+        .text(codigo === ''
+          ? this.i18n('origen_recomendada_tag', 'Recomendada')
+          : this.i18n('origen_elegida', 'Elegida por vos'))
+        .toggleClass('andr-badge--success', codigo === '')
+        .toggleClass('andr-badge--info', codigo !== '');
+      $bloque.find('[data-andreani-origen-mapa]')
+        .attr('href', direccion ? this.urlMapaOrigen(direccion) : '')
+        .prop('hidden', !direccion);
+      $bloque.find('[data-andreani-origen-pendiente]')
+        .prop('hidden', codigo === String($bloque.attr('data-guardado') || ''));
+    },
+
     loadOrigenSucursales($lista, postcode) {
-      if (this.origenRequest) {
-        this.origenRequest.abort();
-        this.origenRequest = null;
+      const bigger = this.esOrigenBigger($lista) ? '1' : '0';
+      if (this.origenRequests[bigger]) {
+        this.origenRequests[bigger].abort();
+        delete this.origenRequests[bigger];
       }
 
       this.renderOrigenEstado($lista, 'cargando', this.i18n('origen_cargando', 'Buscando sucursales...'));
 
-      this.origenRequest = $.post(ajaxurl, {
+      const request = $.post(ajaxurl, {
         action: 'andreani_origen_sucursales',
         nonce: this.config.nonce_origen_sucursales,
-        postcode: postcode
+        postcode: postcode,
+        bigger: bigger
       })
         .done((res) => {
           const sucursales = (res && res.success && res.data && res.data.sucursales) || [];
           if (!sucursales.length) {
-            this.renderOrigenEstado($lista, 'sin-resultados', this.i18n('origen_sin_resultados', 'No encontramos sucursales habilitadas como origen para ese código postal.'));
+            this.renderOrigenEstado($lista, 'sin-resultados', bigger === '1'
+              ? this.i18n('origen_sin_resultados_bigger', 'No encontramos sucursales que reciban envíos Bigger para ese código postal.')
+              : this.i18n('origen_sin_resultados', 'No encontramos sucursales habilitadas como origen para ese código postal.'));
             return;
           }
           this.renderOrigenOpciones($lista, sucursales);
@@ -348,33 +596,36 @@
             || this.i18n('origen_error', 'No pudimos traer las sucursales. Probá de nuevo en unos minutos.');
           this.renderOrigenEstado($lista, 'error', message);
         })
-        .always(() => { this.origenRequest = null; });
+        .always(() => {
+          if (this.origenRequests[bigger] === request) delete this.origenRequests[bigger];
+        });
+      this.origenRequests[bigger] = request;
     },
 
     loadOrigenDefault($lista, postcode) {
       $.post(ajaxurl, {
         action: 'andreani_origen_default',
         nonce: this.config.nonce_origen_default,
-        postcode: postcode
+        postcode: postcode,
+        bigger: this.esOrigenBigger($lista) ? '1' : '0'
       }).done((res) => {
         const data = (res && res.success && res.data) || {};
         if (!data.nombre) return;
 
         const $auto = $lista.find('.andreani-origen-opcion--auto');
-        const $cuerpo = $auto.find('.andreani-origen-opcion__cuerpo');
-        if (!$cuerpo.length) return;
+        if (!$auto.length) return;
 
-        $cuerpo.html(
-          '<span class="andreani-origen-opcion__titulo">' + escapeHtml(data.nombre) +
-            '<span class="andreani-origen-opcion__tag">' + escapeHtml(this.i18n('origen_auto_tag', 'Por defecto')) + '</span>' +
-          '</span>' +
-          (data.direccion ? '<span class="andreani-origen-opcion__detalle">' + escapeHtml(data.direccion) + '</span>' : '') +
-          '<span class="andreani-origen-opcion__detalle">' +
-            escapeHtml(this.i18n('origen_auto_desc', 'Es la que Andreani asigna para tu código postal. Si cambia, se actualiza sola.')) +
-          '</span>'
-        );
+        $auto.find('.andreani-origen-opcion__nombre').text(data.nombre);
+        $auto.find('.andreani-origen-opcion__direccion, .andreani-origen-opcion__mapa').remove();
+        if (data.direccion) {
+          $auto.find('.andreani-origen-opcion__cuerpo').append(
+            '<span class="andreani-origen-opcion__detalle andreani-origen-opcion__direccion">' + escapeHtml(data.direccion) + '</span>'
+          );
+          $auto.append(this.linkMapaOrigen(data.direccion));
+        }
 
         this.quitarOrigenDuplicada($lista, $auto, String(data.codigo || ''));
+        this.actualizarResumenOrigen($lista);
       });
     },
 
@@ -389,7 +640,7 @@
 
       if ($radio.is(':checked')) $auto.find('input[type="radio"]').prop('checked', true);
 
-      const prefijo = 'andreani_origen[sucursales][' + codigo + ']';
+      const prefijo = 'andreani_origen[sucursales' + this.sufijoOrigen($lista) + '][' + codigo + ']';
       $lista.find('input[type="hidden"]')
         .filter(function () { return String(this.name || '').indexOf(prefijo) === 0; })
         .remove();
@@ -397,53 +648,33 @@
       this.syncOrigenBuscador($lista);
     },
 
-    initOrigenBuscador($lista) {
-      const $buscador = $('[data-andreani-origen-buscador]');
-      const $input = $buscador.find('[data-andreani-origen-filtro]');
-      if (!$buscador.length || !$input.length) return;
-
-      $input.on('keydown', (e) => {
-        if (e.key === 'Enter') e.preventDefault();
-      });
-
-      $input.on('input search', () => this.filtrarOrigenOpciones($lista));
-
-      // El link vive dentro del <label>: sin esto, abrirlo tambien marca el radio.
-      $lista.on('click', '.andreani-origen-opcion__mapa', (e) => e.stopPropagation());
-
-      this.syncOrigenBuscador($lista);
-    },
-
     syncOrigenBuscador($lista) {
-      const $buscador = $('[data-andreani-origen-buscador]');
-      if (!$buscador.length) return;
-
-      const total = $lista.find('.andreani-origen-opcion').not('.andreani-origen-opcion--auto').length;
-      $buscador.prop('hidden', total === 0);
-      $buscador.find('[data-andreani-origen-filtro]').val('');
+      this.bloqueOrigen($lista).find('[data-andreani-origen-filtro]').val('');
       this.filtrarOrigenOpciones($lista);
     },
 
     filtrarOrigenOpciones($lista) {
-      const $buscador = $('[data-andreani-origen-buscador]');
-      const $contador = $buscador.find('[data-andreani-origen-contador]');
-      const termino = String($buscador.find('[data-andreani-origen-filtro]').val() || '')
+      const $bloque = this.bloqueOrigen($lista);
+      const termino = String($bloque.find('[data-andreani-origen-filtro]').val() || '')
         .trim()
         .toLowerCase();
 
-      const $opciones = $lista.find('.andreani-origen-opcion').not('.andreani-origen-opcion--auto');
+      const $opciones = $lista.find('.andreani-origen-opcion');
       let visibles = 0;
+      let coincidencias = 0;
 
-      $opciones.each(function () {
+      $opciones.each(function (indice) {
         const $opcion = $(this);
-        const texto = $opcion.text().toLowerCase();
-        const coincide = !termino || texto.indexOf(termino) !== -1;
-        $opcion.toggleClass('andreani-origen-opcion--oculta', !coincide);
-        if (coincide) visibles += 1;
+        const texto = $opcion.find('.andreani-origen-opcion__nombre, .andreani-origen-opcion__direccion').text().toLowerCase();
+        const coincide = termino ? texto.indexOf(termino) !== -1 : indice < ORIGEN_VISIBLES;
+        const mostrar = coincide || $opcion.find('input[type="radio"]').is(':checked');
+        $opcion.toggleClass('andreani-origen-opcion--oculta', !mostrar);
+        if (coincide) coincidencias += 1;
+        if (mostrar) visibles += 1;
       });
 
       $lista.find('.andreani-origen-estado--sin-coincidencias').remove();
-      if (termino && visibles === 0) {
+      if (termino && coincidencias === 0) {
         $lista.append(
           '<p class="andreani-origen-estado andreani-origen-estado--sin-coincidencias">' +
             escapeHtml(this.i18n('origen_sin_coincidencias', 'Ninguna sucursal coincide con tu búsqueda.')) +
@@ -451,64 +682,84 @@
         );
       }
 
-      $contador.text(
-        termino
-          ? this.i18n('origen_contador', '%1$s de %2$s')
-              .replace('%1$s', visibles)
-              .replace('%2$s', $opciones.length)
-          : ''
-      );
+      $bloque.find('[data-andreani-origen-mostrando]')
+        .text(this.i18n('origen_mostrando', 'Mostrando %1$s de %2$s. Buscá para ver más.')
+          .replace('%1$s', visibles)
+          .replace('%2$s', $opciones.length))
+        .prop('hidden', Boolean(termino) || visibles >= $opciones.length);
+    },
+
+    urlMapaOrigen(direccion) {
+      return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(direccion + ', Argentina');
+    },
+
+    linkMapaOrigen(direccion) {
+      return '<a class="andreani-origen-opcion__mapa" target="_blank" rel="noopener noreferrer" href="' + this.urlMapaOrigen(direccion) + '">' +
+        escapeHtml(this.i18n('origen_ver_mapa', 'Ver en el mapa')) + '</a>';
     },
 
     renderOrigenEstado($lista, estado, mensaje) {
-      $lista.html(estado === 'cargando'
-        ? AndreaniLoader.html({ size: 'sm', text: mensaje })
-        : '<p class="andreani-origen-estado andreani-origen-estado--' + estado + '">' + escapeHtml(mensaje) + '</p>');
-      this.syncOrigenBuscador($lista);
+      const $bloque = this.bloqueOrigen($lista);
+      this.cerrarOrigen($lista, false);
+      $lista.empty();
+      $bloque.addClass('andreani-despacho__bloque--sin-lista');
+      $bloque.find('[data-andreani-origen-resumen]').prop('hidden', true);
+      $bloque.find('[data-andreani-origen-estado]')
+        .html(estado === 'cargando'
+          ? AndreaniLoader.html({ size: 'sm', text: mensaje })
+          : '<p class="andreani-origen-estado andreani-origen-estado--' + estado + '">' + escapeHtml(mensaje) + '</p>')
+        .prop('hidden', false);
     },
 
     renderOrigenOpciones($lista, sucursales) {
-      const parts = ['<input type="hidden" name="andreani_origen[sucursal_presente]" value="1" />'];
-
-      parts.push(
+      const sufijo = this.sufijoOrigen($lista);
+      const radio = 'andreani_origen[sucursal' + sufijo + '_codigo]';
+      const catalogo = 'andreani_origen[sucursales' + sufijo + '][';
+      const parts = [
+        '<input type="hidden" name="andreani_origen[sucursal' + sufijo + '_presente]" value="1" />',
         '<label class="andr-card andreani-origen-opcion andreani-origen-opcion--auto">' +
-          '<input type="radio" name="andreani_origen[sucursal_codigo]" value="" checked />' +
+          '<input type="radio" name="' + radio + '" value="" checked />' +
           '<span class="andreani-origen-opcion__cuerpo">' +
             '<span class="andreani-origen-opcion__titulo">' +
-              escapeHtml(this.i18n('origen_auto', 'Por defecto — la asigna Andreani por tu código postal')) +
+              '<span class="andreani-origen-opcion__nombre">' +
+                escapeHtml(this.i18n('origen_auto', 'La asigna Andreani por tu código postal')) +
+              '</span>' +
+              '<span class="andreani-origen-opcion__tag">' + escapeHtml(this.i18n('origen_recomendada_tag', 'Recomendada')) + '</span>' +
             '</span>' +
           '</span>' +
         '</label>'
-      );
+      ];
 
       sucursales.forEach((sucursal) => {
         const codigo = escapeAttr(sucursal.codigo || '');
         if (!codigo) return;
         const nombre = escapeHtml(sucursal.nombre || sucursal.codigo || '');
         const direccion = sucursal.direccion
-          ? '<span class="andreani-origen-opcion__detalle">' + escapeHtml(sucursal.direccion) + '</span>'
+          ? '<span class="andreani-origen-opcion__detalle andreani-origen-opcion__direccion">' + escapeHtml(sucursal.direccion) + '</span>'
           : '';
-        const mapa = sucursal.direccion
-          ? '<a class="andreani-origen-opcion__mapa" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&query=' +
-            encodeURIComponent(sucursal.direccion + ', Argentina') + '">' +
-            escapeHtml(this.i18n('origen_ver_mapa', 'Ver en el mapa')) + '</a>'
-          : '';
+        const mapa = sucursal.direccion ? this.linkMapaOrigen(sucursal.direccion) : '';
 
         parts.push(
           '<label class="andr-card andreani-origen-opcion">' +
-            '<input type="radio" name="andreani_origen[sucursal_codigo]" value="' + codigo + '" />' +
+            '<input type="radio" name="' + radio + '" value="' + codigo + '" />' +
             '<span class="andreani-origen-opcion__cuerpo">' +
-              '<span class="andreani-origen-opcion__titulo">' + nombre + '</span>' +
+              '<span class="andreani-origen-opcion__titulo"><span class="andreani-origen-opcion__nombre">' + nombre + '</span></span>' +
               direccion +
             '</span>' +
             mapa +
           '</label>' +
-          '<input type="hidden" name="andreani_origen[sucursales][' + codigo + '][nombre]" value="' + escapeAttr(sucursal.nombre || '') + '" />' +
-          '<input type="hidden" name="andreani_origen[sucursales][' + codigo + '][direccion]" value="' + escapeAttr(sucursal.direccion || '') + '" />'
+          '<input type="hidden" name="' + catalogo + codigo + '][nombre]" value="' + escapeAttr(sucursal.nombre || '') + '" />' +
+          '<input type="hidden" name="' + catalogo + codigo + '][direccion]" value="' + escapeAttr(sucursal.direccion || '') + '" />'
         );
       });
 
       $lista.html(parts.join(''));
+
+      const $bloque = this.bloqueOrigen($lista);
+      $bloque.removeClass('andreani-despacho__bloque--sin-lista');
+      $bloque.find('[data-andreani-origen-estado]').empty().prop('hidden', true);
+      $bloque.find('[data-andreani-origen-resumen]').prop('hidden', false);
+      this.actualizarResumenOrigen($lista);
       this.syncOrigenBuscador($lista);
     },
 
@@ -739,6 +990,7 @@
         orderby: params.get('orderby') || '',
         order: params.get('order') || '',
         andreani_status: params.get('andreani_status') || '',
+        andreani_service: params.get('andreani_service') || '',
         s: params.get('s') || '',
         andreani_date_from: params.get('andreani_date_from') || '',
         andreani_date_to: params.get('andreani_date_to') || ''
@@ -800,25 +1052,13 @@
         });
       });
 
-      $(document).on('click', '#andreani-table-container #filter_action, #andreani-shipments-form #filter_action', (e) => {
-        e.preventDefault();
-        if (self.isLoading) return;
-        self.loadTable();
-      });
     },
 
     getFormParams() {
       const $form = $('#andreani-shipments-form');
-      const $container = this.$container;
 
       // Priorizar valores del form/container sobre los actuales
       const s = $form.find('input[name="s"]').val();
-
-      const containerStatus = $container.find('select[name="andreani_status"]').val();
-      const formStatus = $form.find('select[name="andreani_status"]').val();
-      // El select solo guarda estados sueltos: una combinación de chips ("a,b") lo deja en null y no debe pisar el filtro vigente.
-      const selectStatus = containerStatus !== undefined ? containerStatus : formStatus;
-      const status = selectStatus || this.currentParams.andreani_status;
 
       const $activePerPage = $('.andreani-per-page__btn.is-active');
       const perPage = $activePerPage.length ? $activePerPage.data('per-page') : (this.currentParams.per_page || '');
@@ -830,7 +1070,6 @@
 
       return {
         s: s !== undefined ? s : this.currentParams.s,
-        andreani_status: status || '',
         per_page: perPage,
         andreani_date_from: dateFrom !== undefined ? dateFrom : (this.currentParams.andreani_date_from || ''),
         andreani_date_to: dateTo !== undefined ? dateTo : (this.currentParams.andreani_date_to || '')
@@ -840,7 +1079,10 @@
     loadTable(extraParams = {}) {
       const self = this;
 
-      if (this.isLoading) return;
+      if (this.isLoading) {
+        this.pendiente = $.extend(this.pendiente || {}, extraParams);
+        return;
+      }
       this.isLoading = true;
 
       // Obtener parámetros ANTES de mostrar el loader (que borra los selectores)
@@ -851,13 +1093,13 @@
       // Merge order: currentParams ← formParams ← extraParams.
       // Si cambian filtros (o per_page), reseteamos paged a 1.
       const isFilterChange = extraParams.andreani_status !== undefined ||
+                             extraParams.andreani_service !== undefined ||
                              extraParams.s !== undefined ||
                              extraParams.andreani_date_from !== undefined ||
                              extraParams.andreani_date_to !== undefined ||
                              extraParams.per_page !== undefined ||
                              (formParams.s !== this.currentParams.s) ||
-                             (formParams.andreani_status !== this.currentParams.andreani_status) ||
-                             (formParams.per_page !== this.currentParams.per_page) ||
+                             (Boolean(this.currentParams.per_page) && String(formParams.per_page) !== String(this.currentParams.per_page)) ||
                              (formParams.andreani_date_from !== this.currentParams.andreani_date_from) ||
                              (formParams.andreani_date_to !== this.currentParams.andreani_date_to);
 
@@ -897,6 +1139,9 @@
         .always(() => {
           self.isLoading = false;
           self.$refreshBtn.removeClass('andreani-refresh-btn--loading');
+          const pendiente = self.pendiente;
+          self.pendiente = null;
+          if (pendiente) self.loadTable(pendiente);
         });
     },
 
@@ -918,6 +1163,7 @@
       if (this.currentParams.orderby) params.set('orderby', this.currentParams.orderby);
       if (this.currentParams.order) params.set('order', this.currentParams.order);
       if (this.currentParams.andreani_status) params.set('andreani_status', this.currentParams.andreani_status);
+      if (this.currentParams.andreani_service) params.set('andreani_service', this.currentParams.andreani_service);
       if (this.currentParams.s) params.set('s', this.currentParams.s);
       if (this.currentParams.andreani_date_from) params.set('andreani_date_from', this.currentParams.andreani_date_from);
       if (this.currentParams.andreani_date_to) params.set('andreani_date_to', this.currentParams.andreani_date_to);
@@ -962,7 +1208,6 @@
       this.bindCopyEvents();
       this.bindModalEvents();
       this.bindExportButton();
-      this.initMobileToggle();
       this.initCollapsibleNotices();
       this.bindErrorTooltips();
     },
@@ -1002,16 +1247,6 @@
           state[key] = isExpanded;
           saveExpandedState(state);
         }
-      });
-    },
-
-    /* --- Mobile Toggle for responsive table --- */
-    initMobileToggle() {
-      $(document).on('click', '.andreani-shipments-wrap .toggle-row', function(e) {
-        e.preventDefault();
-        const $btn = $(this);
-        const $row = $btn.closest('tr');
-        $row.toggleClass('is-expanded');
       });
     },
 
@@ -1115,14 +1350,23 @@
           const ta = document.createElement('textarea');
           ta.value = txt;
           ta.style.cssText = 'position:fixed;left:-9999px';
+          const previo = document.activeElement;
           document.body.appendChild(ta);
           ta.select();
           document.execCommand('copy');
           ta.remove();
+          if (previo && previo.focus) previo.focus();
           return Promise.resolve();
         };
 
         copy(text).then(() => {
+          let $aviso = $('#andreani-copy-live');
+          if (!$aviso.length) {
+            $aviso = $('<span id="andreani-copy-live" class="screen-reader-text" role="status" aria-live="polite"></span>').appendTo(document.body);
+          }
+          $aviso.text('');
+          setTimeout(() => $aviso.text($el.attr('data-copied') || 'Copiado'), 50);
+
           $el.addClass('copied');
           setTimeout(() => $el.removeClass('copied'), 1500);
         });
@@ -1247,6 +1491,7 @@
           action: 'andreani_export_shipments',
           nonce: self.config.nonce_export,
           andreani_status: params.get('andreani_status') || '',
+          andreani_service: params.get('andreani_service') || '',
           client_type: params.get('client_type') || '',
           search: params.get('s') || '',
           andreani_date_from: params.get('andreani_date_from') || '',
@@ -1856,10 +2101,9 @@
   };
 
   /**
-   * AndreaniGrid — stats bar + quick filters de la tabla de envíos.
+   * AndreaniGrid — stats bar + filtros de la tabla de envíos.
    *  - .andreani-stat-card[data-status-filter] (mutuamente exclusivos)
-   *  - .andreani-chip[data-quick-filter]      (combinables, salvo reset)
-   * Sincroniza con AndreaniTableLoader vía hidden inputs y `<select name="andreani_status">`.
+   * Sincroniza con AndreaniTableLoader vía los inputs de fecha y las casillas de las pills.
    */
   const AndreaniGrid = {
     init() {
@@ -1867,56 +2111,23 @@
       if (!$wrap.length) return;
 
       this.bindStatCards();
-      this.bindQuickFilters();
-      this.bindCustomDateInputs();
+
       this.syncFromUrl();
     },
 
-    /**
-     * Restaurar el estado visual de chips desde los query params iniciales
-     * (deep-link friendly: si recargo la pagina con ?andreani_status=error vuelvo
-     * a ver el chip "Solo errores" activo).
-     */
     syncFromUrl() {
       const params = new URLSearchParams(window.location.search);
 
-      // Helper para activar un chip respetando los atributos ARIA correctos
-      // (pressed para botones toggle, checked para chips dentro de un radiogroup).
-      const activateChip = ($chip) => {
-        $chip.addClass('andreani-chip--active')
-             .attr('aria-pressed', 'true')
-             .attr('aria-checked', 'true');
-      };
-
-      // Status: CSV (errors,pending,ready) → cada token activa su chip. Aceptamos
-      // 'error' (singular legacy del select dropdown) como alias de 'errors'.
       const statusRaw = params.get('andreani_status') || '';
-      const statusAlias = { error: 'errors' };
+      const statusAlias = (window.andreani_admin || {}).status_aliases || {};
+      const marcar = (grupo, valor) => $('[data-filter-check="' + grupo + '"]').filter(function () { return this.value === valor; }).prop('checked', true);
       statusRaw.split(',').map(s => s.trim()).filter(Boolean).forEach(s => {
-        activateChip($('.andreani-chip[data-filter-group="status"][data-quick-filter="' + (statusAlias[s] || s) + '"]'));
+        (statusAlias[s] || [s]).forEach(valor => marcar('status', valor));
       });
+      String(params.get('andreani_service') || '').split(',').filter(Boolean).forEach(valor => marcar('service', valor));
 
-      // Fecha: comparamos contra los rangos que generan "Hoy" / "Esta semana" / "Últimos 15 días".
-      // Solo se activa el chip si el valor coincide exactamente; de lo contrario
-      // se asume que es un filtro de fecha custom y ningún chip queda activo.
-      const dateFrom = params.get('andreani_date_from') || '';
-      const dateTo   = params.get('andreani_date_to') || '';
-      if (dateFrom) {
-        if (dateFrom === this.startOfToday()) {
-          activateChip($('.andreani-chip[data-quick-filter="today"]'));
-        } else if (dateFrom === this.startOfWeek()) {
-          activateChip($('.andreani-chip[data-quick-filter="week"]'));
-        } else if (dateFrom === this.startOfDaysAgo(15)) {
-          activateChip($('.andreani-chip[data-quick-filter="last-15"]'));
-        }
-      }
-
-      // Repopular los inputs visibles desde la URL (deep-link friendly).
-      $('input[name="andreani_date_from"]').val(dateFrom);
-      $('input[name="andreani_date_to"]').val(dateTo);
-
-      // Mostrar el botón "Limpiar filtros" si quedó algún chip activo.
-      this.updateResetVisibility();
+      $('input[name="andreani_date_from"]').val(params.get('andreani_date_from') || '');
+      $('input[name="andreani_date_to"]').val(params.get('andreani_date_to') || '');
     },
 
     bindStatCards() {
@@ -1949,9 +2160,6 @@
           // pero el highlight de la card persiste para feedback visual.
         }
 
-        // Reflejar en el <select name="andreani_status"> y en el form
-        $('select[name="andreani_status"]').val(serverStatus);
-
         // Forzar reload del table loader con el nuevo status
         if (window.AndreaniTableLoader && AndreaniTableLoader.loadTable) {
           AndreaniTableLoader.loadTable({ andreani_status: serverStatus });
@@ -1959,175 +2167,33 @@
       });
     },
 
-    bindQuickFilters() {
-      const self = this;
-
-      $(document).on('click', '.andreani-chip[data-quick-filter]', function(e) {
-        e.preventDefault();
-        const $chip = $(this);
-        const filter = $chip.data('quick-filter') || '';
-        const wasActive = $chip.hasClass('andreani-chip--active');
-
-        // Reset = limpia todo
-        if (filter === 'reset') {
-          self.resetAll();
-          return;
-        }
-
-        // Mutual exclusivity solo para el grupo "date" (rango de fecha es excluyente).
-        // El grupo "status" es multi-select: el merchant puede combinar Listos +
-        // Pendientes + Errores. Click sobre uno activo siempre toggle off.
-        const group = $chip.data('filter-group') || '';
-
-        if (wasActive) {
-          $chip.removeClass('andreani-chip--active')
-               .attr('aria-pressed', 'false')
-               .attr('aria-checked', 'false');
-        } else {
-          if (group === 'date') {
-            $('.andreani-chip[data-filter-group="date"]')
-              .removeClass('andreani-chip--active')
-              .attr('aria-pressed', 'false')
-              .attr('aria-checked', 'false');
-          }
-          $chip.addClass('andreani-chip--active')
-               .attr('aria-pressed', 'true')
-               .attr('aria-checked', 'true');
-        }
-
-        self.updateResetVisibility();
-
-        const extraParams = self.computeExtraParams();
-        if (window.AndreaniTableLoader && AndreaniTableLoader.loadTable) {
-          AndreaniTableLoader.loadTable(extraParams);
-        }
-      });
-    },
-
-    /**
-     * Toggle del modificador --has-active en el contenedor de chips. El chip
-     * "Limpiar filtros" solo se ve cuando hay al menos un chip activo (que no sea reset).
-     */
-    updateResetVisibility() {
-      const $container = $('.andreani-quick-filters');
-      const hasActive = $container.find('.andreani-chip.andreani-chip--active').not('.andreani-chip--reset').length > 0;
-      $container.toggleClass('andreani-quick-filters--has-active', hasActive);
-    },
-
-    /**
-     * Lee el estado de TODOS los chips activos y construye los extraParams para loadTable.
-     * Grupo `date`: mutual exclusivity → un único valor.
-     * Grupo `status`: multi-select → CSV con todos los activos. El server-side acepta
-     * `errors,pending,ready` y filtra OR contra el shipping_status runtime.
-     */
     computeExtraParams() {
-      const params = {
-        andreani_date_from: '',
-        andreani_date_to: '',
-        andreani_status: ''
+      const elegidos = (grupo) => $('[data-filter-check="' + grupo + '"]:checked').map(function () { return this.value; }).get().join(',');
+
+      return {
+        andreani_date_from: $('input[name="andreani_date_from"]').val() || '',
+        andreani_date_to: $('input[name="andreani_date_to"]').val() || '',
+        andreani_status: elegidos('status'),
+        andreani_service: elegidos('service')
       };
-
-      const statusValues = [];
-
-      $('.andreani-chip.andreani-chip--active').each(function() {
-        const f = $(this).data('quick-filter');
-        if (f === 'today') {
-          params.andreani_date_from = AndreaniGrid.startOfToday();
-        } else if (f === 'week') {
-          params.andreani_date_from = AndreaniGrid.startOfWeek();
-        } else if (f === 'last-15') {
-          params.andreani_date_from = AndreaniGrid.startOfDaysAgo(15);
-        } else if ($(this).data('filter-group') === 'status') {
-          statusValues.push(f);
-        }
-      });
-
-      params.andreani_status = statusValues.join(',');
-
-      // Sincronizar el form (hidden inputs) — AndreaniTableLoader.getFormParams los lee de ahi.
-      $('input[name="andreani_date_from"]').val(params.andreani_date_from);
-      $('input[name="andreani_date_to"]').val(params.andreani_date_to);
-      $('select[name="andreani_status"]').val(params.andreani_status);
-
-      return params;
     },
 
     resetAll() {
-      $('.andreani-chip').removeClass('andreani-chip--active').attr('aria-pressed', 'false').attr('aria-checked', 'false');
-      $('.andreani-quick-filters').removeClass('andreani-quick-filters--has-active');
-
+      $('[data-filter-check]').prop('checked', false);
       $('input[name="andreani_date_from"]').val('');
       $('input[name="andreani_date_to"]').val('');
-      $('select[name="andreani_status"]').val('');
       $('input[name="s"]').val('');
+      AndreaniDateRange.sync();
 
       if (window.AndreaniTableLoader && AndreaniTableLoader.loadTable) {
         AndreaniTableLoader.loadTable({
           andreani_status: '',
+          andreani_service: '',
           s: '',
           andreani_date_from: '',
           andreani_date_to: ''
         });
       }
-    },
-
-    /**
-     * Formato Y-m-d que entiende wc_get_orders y los inputs <input type="date">.
-     * wc_get_orders interpreta `2026-05-18` como `2026-05-18 00:00:00`.
-     */
-    startOfToday() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const d = String(now.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    },
-
-    startOfWeek() {
-      const now = new Date();
-      const dayOfWeek = now.getDay(); // 0 = domingo, 1 = lunes...
-      const diff = (dayOfWeek + 6) % 7; // dias desde lunes
-      const monday = new Date(now);
-      monday.setDate(now.getDate() - diff);
-      const y = monday.getFullYear();
-      const m = String(monday.getMonth() + 1).padStart(2, '0');
-      const d = String(monday.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    },
-
-    startOfDaysAgo(days) {
-      const past = new Date();
-      past.setDate(past.getDate() - days);
-      const y = past.getFullYear();
-      const m = String(past.getMonth() + 1).padStart(2, '0');
-      const d = String(past.getDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    },
-
-    /**
-     * Cuando el merchant cambia las fechas a mano, deseleccionamos los chips
-     * de date (Hoy / Esta semana / Últimos 15 días) y refrescamos la tabla.
-     */
-    bindCustomDateInputs() {
-      const self = this;
-
-      $(document).on('change', '.andreani-date-range__input', function() {
-        $('.andreani-chip[data-filter-group="date"]')
-          .removeClass('andreani-chip--active')
-          .attr('aria-pressed', 'false')
-          .attr('aria-checked', 'false');
-
-        self.updateResetVisibility();
-
-        const extraParams = {
-          andreani_date_from: $('input[name="andreani_date_from"]').val() || '',
-          andreani_date_to:   $('input[name="andreani_date_to"]').val() || ''
-        };
-
-        if (window.AndreaniTableLoader && AndreaniTableLoader.loadTable) {
-          AndreaniTableLoader.loadTable(extraParams);
-        }
-      });
     }
   };
 
@@ -2381,87 +2447,437 @@
   };
 
   /**
-   * AndreaniFilters — controla el popover de filtros + pills activos + favoritos.
-   * Reusa los chips legacy de AndreaniGrid (mismo `bindQuickFilters`), solo
-   * encapsula el comportamiento de open/close y la representación visual del
-   * estado (pill afuera + contador en el trigger).
-   *
-   * Favoritos: bandera por sección (date/status) en localStorage.
-   * Las secciones favoritas se mueven al tope del popover. No agregan UI extra
-   * afuera para no romper la limpieza visual; el efecto es que el merchant
-   * encuentra primero lo que más usa.
+   * Selector de rango de la pill Fecha. Los inputs ocultos guardan lo aplicado;
+   * from/to son el borrador del panel.
    */
-  const AndreaniFilters = {
-    SECTION_LABELS: {
-      today: 'Hoy',
-      week: 'Esta semana',
-      'last-15': 'Últimos 15 días',
-      ready: 'Listos',
-      pending: 'Pendientes',
-      errors: 'Errores'
-    },
+  const AndreaniDateRange = {
+    $root: null,
+    from: '',
+    to: '',
+    preset: '',
+    view: null,
+    cursor: '',
+    pendingFocus: '',
 
     init() {
-      const $popover = $('#andreani-filters-popover');
-      if (!$popover.length) return;
+      this.$root = $('.andreani-range');
+      if (!this.$root.length) return;
 
-      this.bindTrigger();
-      this.bindOutsideClick();
-      this.bindClearAndClose();
-      this.render();
-    },
-
-    bindTrigger() {
       const self = this;
-      $('#andreani-filters-trigger').on('click', function(e) {
-        e.stopPropagation();
-        self.toggle();
+      const $doc = $(document);
+
+      $doc.on('andreani:pill-open', '.andreani-pill[data-pill="date"]', () => this.open());
+      $doc.on('click', '[data-range-preset]', function () {
+        const key = $(this).data('range-preset');
+        const activo = $(this).attr('aria-pressed') === 'true';
+        const range = activo ? { from: '', to: '' } : self.presetRange(key);
+        self.preset = activo ? '' : key;
+        self.from = range.from;
+        self.to = range.to;
+        self.render(true);
+        self.commit();
+      });
+      $doc.on('input change', '[data-range-field]', function (e) { self.typed($(this), e.type === 'change'); });
+      $doc.on('keydown', '[data-range-field]', function (e) {
+        if (e.key === 'Enter') self.typed($(this), true);
+      });
+      $doc.on('click', '.andreani-pill[data-pill="date"] [data-pill-done]', () => {
+        if (this.from && !this.to && this.cursor === this.from) this.to = this.from;
+        this.commit();
+      });
+      $doc.on('andreani:pills-change', () => this.sync());
+      $doc.on('keydown', '[data-range-calendar] a', function (e) { self.keys(e, $(this)); });
+
+      window.matchMedia('(max-width: 782px)').addEventListener('change', () => {
+        const $calendar = this.$calendar();
+        if (!$calendar.hasClass('hasDatepicker')) return;
+        $calendar.datepicker('option', 'numberOfMonths', this.months());
+        this.render(true);
       });
     },
 
-    bindOutsideClick() {
-      const self = this;
-      $(document).on('click', function(e) {
-        const $popover = $('#andreani-filters-popover');
-        if (!$popover.is(':visible')) return;
-        if ($(e.target).closest('#andreani-filters-popover, #andreani-filters-trigger').length) return;
-        self.close();
-      });
-      $(document).on('keydown', function(e) {
-        if (e.key === 'Escape') self.close();
-      });
+    $calendar() {
+      return this.$root.find('[data-range-calendar]');
     },
 
-    bindClearAndClose() {
-      $('#andreani-filters-clear').on('click', () => {
-        if (window.AndreaniGrid && AndreaniGrid.resetAll) AndreaniGrid.resetAll();
-        this.render();
-      });
-      $('#andreani-filters-close').on('click', () => this.close());
-
-      $('#andreani-active-pills-clear').on('click', () => {
-        if (window.AndreaniGrid && AndreaniGrid.resetAll) AndreaniGrid.resetAll();
-        this.render();
-      });
+    months() {
+      return window.matchMedia('(max-width: 782px)').matches ? 1 : 2;
     },
 
-    toggle() {
-      const $popover = $('#andreani-filters-popover');
-      if ($popover.is(':visible')) {
-        this.close();
+    iso(date) {
+      return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+    },
+
+    parse(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+      if (!m) return null;
+      const date = new Date(+m[1], +m[2] - 1, +m[3]);
+      return this.iso(date) === iso ? date : null;
+    },
+
+    display(iso) {
+      return iso ? iso.split('-').reverse().join('/') : '';
+    },
+
+    addDays(date, days) {
+      return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+    },
+
+    presetRange(key) {
+      const today = new Date();
+      const y = today.getFullYear();
+      const m = today.getMonth();
+      const back = { 'today': 0, 'last-7': 6, 'last-15': 14, 'last-30': 29 };
+      let from = today;
+      let to = today;
+
+      if (key === 'yesterday') {
+        from = to = this.addDays(today, -1);
+      } else if (key === 'month') {
+        from = new Date(y, m, 1);
+      } else if (key === 'last-month') {
+        from = new Date(y, m - 1, 1);
+        to = new Date(y, m, 0);
       } else {
-        this.open();
+        from = this.addDays(today, -back[key]);
       }
+
+      return { from: this.iso(from), to: this.iso(to) };
+    },
+
+    // Un rango sin "hasta" (URLs guardadas) coincide con el atajo que termina hoy.
+    matchPreset(from, to) {
+      const today = this.iso(new Date());
+      const coincide = (key) => {
+        const range = this.presetRange(key);
+        return range.from === from && (range.to === to || (to === '' && range.to === today));
+      };
+      if (this.preset && coincide(this.preset)) return this.preset;
+
+      return this.$root.find('[data-range-preset]').map(function () { return $(this).data('range-preset'); }).get().find(coincide) || '';
+    },
+
+    applied() {
+      return {
+        from: this.$root.find('input[name="andreani_date_from"]').val() || '',
+        to: this.$root.find('input[name="andreani_date_to"]').val() || ''
+      };
+    },
+
+    label() {
+      const { from, to } = this.applied();
+      if (!from && !to) return '';
+      const preset = this.matchPreset(from, to);
+      if (preset) return this.$root.find('[data-range-preset="' + preset + '"]').text().trim();
+      if (from === to) return this.display(from);
+
+      return (this.display(from) || '…') + ' → ' + (this.display(to) || '…');
+    },
+
+    sync() {
+      if (!this.$root || !this.$root.length) return;
+      const { from, to } = this.applied();
+      if (from === this.from && to === this.to) return;
+      this.from = from;
+      this.to = to;
+      this.render(true);
+    },
+
+    commit() {
+      const { from, to } = this.applied();
+      // Dos atajos pueden dar el mismo rango: el chip cambia de nombre sin recargar.
+      if (from === this.from && to === this.to) return AndreaniFilters.render();
+      this.$root.find('input[name="andreani_date_from"]').val(this.from);
+      this.$root.find('input[name="andreani_date_to"]').val(this.to);
+      $(document).trigger('andreani:pills-change');
     },
 
     open() {
-      $('#andreani-filters-popover').prop('hidden', false);
-      $('#andreani-filters-trigger').attr('aria-expanded', 'true');
+      const applied = this.applied();
+      this.from = applied.from;
+      this.to = applied.to;
+
+      const $calendar = this.$calendar();
+      if (!$calendar.hasClass('hasDatepicker')) this.build($calendar);
+      this.render(true);
     },
 
-    close() {
-      $('#andreani-filters-popover').prop('hidden', true);
-      $('#andreani-filters-trigger').attr('aria-expanded', 'false');
+    build($calendar) {
+      $calendar.datepicker({
+        numberOfMonths: this.months(),
+        maxDate: 0,
+        beforeShowDay: (date) => this.dayState(date),
+        onSelect: (text, inst) => this.pick(new Date(inst.selectedYear, inst.selectedMonth, +inst.selectedDay)),
+        onChangeMonthYear: (year, month) => { this.view = new Date(year, month - 1, 1); }
+      });
+
+      new MutationObserver(() => this.decorate()).observe($calendar[0], { childList: true, subtree: true });
+    },
+
+    dayState(date) {
+      const day = this.iso(date);
+      const from = this.from || this.to;
+      const to = this.to || this.from;
+      const classes = [];
+
+      if (from && day >= from && day <= to) classes.push('is-in-range');
+      if (from && day === from) classes.push('is-start');
+      if (to && day === to) classes.push('is-end');
+
+      return [true, classes.join(' ')];
+    },
+
+    pick(date) {
+      const day = this.iso(date);
+      this.preset = '';
+      this.cursor = day;
+
+      if (!this.from || this.to) {
+        this.from = day;
+        this.to = '';
+      } else if (day < this.from) {
+        this.to = this.from;
+        this.from = day;
+      } else {
+        this.to = day;
+      }
+
+      this.render(false);
+      if (this.to) this.commit();
+    },
+
+    typed($input, final) {
+      const field = $input.data('range-field');
+      const text = String($input.val()).trim();
+      const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+      const day = m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : '';
+      const valid = text === '' || (!!this.parse(day) && day >= '2000-01-01' && day <= this.iso(new Date()));
+
+      // Mientras se escribe, una fecha a medio tipear todavía no es un error.
+      if (!final && (!valid || text.length < 10)) return;
+      $input.attr('aria-invalid', valid ? null : 'true');
+      if (!valid || this[field] === day) return;
+
+      this[field] = day;
+      this.preset = '';
+      const invertido = !!(this.from && this.to && this.from > this.to);
+      if (invertido) [this.from, this.to] = [this.to, this.from];
+      this.render(true, final || invertido ? null : $input[0]);
+      if (this.from && this.to) this.commit();
+    },
+
+    render(move, skip) {
+      const self = this;
+
+      this.$root.find('[data-range-field]').each(function () {
+        if (this === skip) return;
+        $(this).val(self.display(self[$(this).data('range-field')])).removeAttr('aria-invalid');
+      });
+
+      const applied = this.applied();
+      const completo = (this.from && this.to) || (this.from === applied.from && this.to === applied.to);
+      const preset = completo && (this.from || this.to) ? this.matchPreset(this.from, this.to) : '';
+      this.$root.find('[data-range-preset]').each(function () {
+        $(this).attr('aria-pressed', String($(this).data('range-preset') === preset));
+      });
+
+      const $calendar = this.$calendar();
+      if (!$calendar.hasClass('hasDatepicker')) return;
+
+      if (move) {
+        const target = this.parse(this.to) || this.parse(this.from) || new Date();
+        this.view = new Date(target.getFullYear(), target.getMonth() - (this.months() - 1), 1);
+        this.cursor = this.iso(target);
+      }
+      // setDate redibuja y deja las flechas paradas en el primer mes visible.
+      $calendar.datepicker('setDate', this.view);
+    },
+
+    decorate() {
+      const self = this;
+      const $calendar = this.$calendar();
+
+      $calendar.find('.ui-datepicker-prev, .ui-datepicker-next').each(function () {
+        const disabled = $(this).hasClass('ui-state-disabled');
+        $(this).attr({ role: 'button', href: '#', tabindex: disabled ? -1 : 0, 'aria-disabled': String(disabled), 'aria-label': $(this).text() });
+      });
+
+      const $days = $calendar.find('td[data-handler="selectDay"] > a').map(function () {
+        const $td = $(this).parent();
+        const day = self.iso(new Date(+$td.data('year'), +$td.data('month'), +$(this).text()));
+        return $(this).attr({ 'data-day': day, 'aria-label': self.display(day), tabindex: -1 })[0];
+      });
+
+      let $current = $days.filter('[data-day="' + this.cursor + '"]');
+      if (!$current.length) $current = $days.first();
+      $current.attr('tabindex', 0);
+
+      if (this.pendingFocus) {
+        const $target = this.pendingFocus === 'day' ? $current : $calendar.find(this.pendingFocus).not('.ui-state-disabled');
+        this.pendingFocus = '';
+        ($target.length ? $target : $current).trigger('focus');
+      }
+    },
+
+    keys(e, $link) {
+      const arrow = $link.is('.ui-datepicker-prev, .ui-datepicker-next');
+      const day = $link.attr('data-day');
+      const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if ($link.hasClass('ui-state-disabled')) return;
+        this.pendingFocus = arrow ? ($link.hasClass('ui-datepicker-prev') ? '.ui-datepicker-prev' : '.ui-datepicker-next') : 'day';
+        if (day) this.cursor = day;
+        $link.trigger('click');
+        return;
+      }
+
+      if (!day || !steps[e.key]) return;
+      e.preventDefault();
+      const next = this.addDays(this.parse(day), steps[e.key]);
+      if (this.iso(next) > this.iso(new Date())) return;
+      this.cursor = this.iso(next);
+
+      const $next = this.$calendar().find('[data-day="' + this.cursor + '"]');
+      if ($next.length) {
+        $link.attr('tabindex', -1);
+        $next.attr('tabindex', 0).trigger('focus');
+        return;
+      }
+
+      this.pendingFocus = 'day';
+      this.view = new Date(next.getFullYear(), next.getMonth() - (next < this.view ? 0 : this.months() - 1), 1);
+      this.render(false);
+    }
+  };
+
+  /**
+   * Pills de filtro y chips aplicados, compartidos por las grillas. Cada pantalla
+   * escucha `andreani:pills-change` y lee las casillas marcadas.
+   */
+  const AndreaniPills = {
+    bound: false,
+
+    init() {
+      if (this.bound || !$('.andreani-pill').length) return;
+      this.bound = true;
+
+      const self = this;
+      const cambio = () => $(document).trigger('andreani:pills-change');
+
+      $(document).on('click', '.andreani-pill > .andreani-filter-trigger', function (e) {
+        e.preventDefault();
+        const $pill = $(this).parent();
+        const abierta = !$pill.children('.andreani-filters-popover').prop('hidden');
+        self.close();
+        if (!abierta) self.open($pill);
+      });
+
+      // En captura: hay handlers que cortan la propagacion y dejarian el panel abierto.
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('.andreani-pill')) self.close();
+      }, true);
+
+      $(document).on('keydown', (e) => {
+        if (e.key !== 'Escape' || !self.abierta()) return;
+        e.preventDefault();
+        self.close(true);
+      });
+
+      $(document).on('click', '[data-pill-done]', () => self.close(true));
+
+      $(document).on('click', '[data-pill-clear]', function () {
+        const $pill = $(this).closest('.andreani-pill');
+        $pill.find('[data-filter-check]').prop('checked', false);
+        $pill.find('input[type="hidden"]').val('');
+        cambio();
+      });
+
+      $(document).on('change', '[data-filter-check]', cambio);
+
+      // Enter en un control del panel no tiene que enviar el form.
+      $(document).on('keydown', '.andreani-pill input', (e) => {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+    },
+
+    open($pill) {
+      $pill.children('.andreani-filters-popover').prop('hidden', false).find('button, input').not(':disabled').first().trigger('focus');
+      $pill.children('.andreani-filter-trigger').attr('aria-expanded', 'true');
+      $pill.trigger('andreani:pill-open');
+      this.place($pill);
+    },
+
+    place($pill) {
+      const $panel = $pill.children('.andreani-filters-popover').css('left', '');
+      if ($pill.css('position') === 'static') return;
+
+      const overflow = $panel[0].getBoundingClientRect().right + 8 - document.documentElement.clientWidth;
+      if (overflow > 0) $panel.css('left', -overflow);
+    },
+
+    abierta() {
+      return $('.andreani-pill > .andreani-filters-popover:not([hidden])').length > 0;
+    },
+
+    close(devolverFoco) {
+      $('.andreani-pill').each(function () {
+        const $panel = $(this).children('.andreani-filters-popover');
+        if ($panel.prop('hidden')) return;
+        $panel.prop('hidden', true);
+        const $boton = $(this).children('.andreani-filter-trigger').attr('aria-expanded', 'false');
+        if (devolverFoco) $boton.trigger('focus');
+      });
+    },
+
+    setCount($pill, cantidad) {
+      $pill.find('.andreani-filter-trigger__count').text(cantidad).prop('hidden', cantidad === 0);
+      $pill.children('.andreani-filter-trigger').toggleClass('is-active', cantidad > 0);
+      $pill.find('[data-pill-clear]').prop('disabled', cantidad === 0);
+    },
+
+    renderApplied($contenedor, aplicados) {
+      const $lista = $contenedor.children('.andreani-active-pills__list').empty();
+
+      aplicados.forEach((pill) => {
+        const $el = $(
+          '<span class="andreani-active-pill">' +
+            '<span class="andreani-active-pill__text"></span>' +
+            '<button type="button" class="andreani-active-pill__remove">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+            '</button>' +
+          '</span>'
+        );
+        $el.attr({ 'data-pill-type': pill.type, 'data-pill-group': pill.group, 'data-pill-key': pill.key });
+        $el.find('.andreani-active-pill__remove').attr('aria-label', 'Quitar ' + pill.label);
+        const $texto = $el.find('.andreani-active-pill__text').text(pill.label);
+        if (pill.icon) $texto.prepend($('<img class="andr-service-icon" alt="" aria-hidden="true">').attr('src', pill.icon));
+        $lista.append($el);
+      });
+
+      $contenedor.toggleClass('is-active', aplicados.length > 0);
+    }
+  };
+
+  const AndreaniFilters = {
+    init() {
+      if (!$('.andreani-shipments-wrap .andreani-pill').length) return;
+
+      AndreaniPills.init();
+      AndreaniDateRange.init();
+      $(document).on('andreani:pills-change', () => this.apply());
+      $('#andreani-active-pills-clear').on('click', () => {
+        AndreaniGrid.resetAll();
+        this.render();
+      });
+      this.render();
+    },
+
+    apply() {
+      const extraParams = AndreaniGrid.computeExtraParams();
+      AndreaniTableLoader.loadTable(extraParams);
+      this.render();
     },
 
     /**
@@ -2470,61 +2886,28 @@
      */
     render() {
       const active = this.collectActive();
-      const total = active.length;
 
-      const $count = $('#andreani-filters-trigger .andreani-filter-trigger__count');
-      $count.text(total);
-      $count.prop('hidden', total === 0);
-      $('#andreani-filters-trigger').toggleClass('is-active', total > 0);
-
-      const $pillsContainer = $('#andreani-active-pills');
-      const $list = $('#andreani-active-pills-list');
-      $list.empty();
-
-      if (total === 0) {
-        $pillsContainer.removeClass('is-active');
-        return;
-      }
-
-      $pillsContainer.addClass('is-active');
-      active.forEach((pill) => {
-        const $el = $(
-          '<span class="andreani-active-pill" data-pill-type="' + pill.type + '" data-pill-key="' + pill.key + '">' +
-            '<span class="andreani-active-pill__text"></span>' +
-            '<button type="button" class="andreani-active-pill__remove" aria-label="' + (pill.removeLabel || 'Quitar filtro') + '">' +
-              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
-            '</button>' +
-          '</span>'
-        );
-        $el.find('.andreani-active-pill__text').text(pill.label);
-        $list.append($el);
+      $('.andreani-shipments-wrap .andreani-pill').each(function () {
+        const $pill = $(this);
+        AndreaniPills.setCount($pill, $pill.data('pill') === 'date'
+          ? (active.some(p => p.group === 'date') ? 1 : 0)
+          : $pill.find('[data-filter-check]:checked').length);
       });
+
+      AndreaniPills.renderApplied($('#andreani-active-pills'), active);
     },
 
-    /**
-     * Lee el estado del DOM (chips activos + date inputs) y devuelve la lista
-     * de pills a mostrar.
-     */
     collectActive() {
       const pills = [];
 
-      $('.andreani-chip.andreani-chip--active').each((_, el) => {
-        const $chip = $(el);
-        const key = $chip.data('quick-filter');
-        if (!key) return;
-        const label = this.SECTION_LABELS[key] || $chip.text().trim();
-        pills.push({ type: 'chip', key: key, label: label, removeLabel: 'Quitar ' + label });
+      $('[data-filter-check]:checked').each((_, el) => {
+        const grupo = $(el).data('filter-check');
+        const label = String($(el).data('label'));
+        pills.push({ type: 'check-' + grupo, group: grupo, key: el.value, label: label });
       });
 
-      const dateFrom = ($('input[name="andreani_date_from"]').val() || '').trim();
-      const dateTo   = ($('input[name="andreani_date_to"]').val() || '').trim();
-      const isQuickDate = $('.andreani-chip[data-filter-group="date"].andreani-chip--active').length > 0;
-
-      if (!isQuickDate && (dateFrom || dateTo)) {
-        const display = (iso) => iso.split('-').reverse().join('/');
-        const text = (dateFrom ? display(dateFrom) : '…') + ' → ' + (dateTo ? display(dateTo) : '…');
-        pills.push({ type: 'date-range', key: 'custom', label: text, removeLabel: 'Quitar rango de fechas' });
-      }
+      const rango = AndreaniDateRange.$root ? AndreaniDateRange.label() : '';
+      if (rango) pills.push({ type: 'date-range', group: 'date', key: 'custom', label: rango });
 
       return pills;
     },
@@ -2536,18 +2919,11 @@
       const type = $pill.data('pill-type');
       const key  = $pill.data('pill-key');
 
-      if (type === 'chip') {
-        $('.andreani-chip[data-quick-filter="' + key + '"]')
-          .removeClass('andreani-chip--active')
-          .attr('aria-pressed', 'false')
-          .attr('aria-checked', 'false');
+      if (String(type).indexOf('check-') === 0) {
+        $('[data-filter-check="' + String(type).slice(6) + '"]').filter(function () { return this.value === String(key); }).prop('checked', false);
       } else if (type === 'date-range') {
         $('input[name="andreani_date_from"]').val('');
         $('input[name="andreani_date_to"]').val('');
-      }
-
-      if (window.AndreaniGrid && AndreaniGrid.updateResetVisibility) {
-        AndreaniGrid.updateResetVisibility();
       }
 
       const extraParams = window.AndreaniGrid && AndreaniGrid.computeExtraParams
@@ -2785,7 +3161,7 @@
   };
 
   // Delegate de "✕" en pills activos.
-  $(document).on('click', '.andreani-active-pill__remove', function() {
+  $(document).on('click', '#andreani-active-pills-list .andreani-active-pill__remove', function() {
     if (window.AndreaniFilters) AndreaniFilters.removePill($(this).closest('.andreani-active-pill'));
   });
 
@@ -3090,6 +3466,8 @@
       this.$container = $('#andreani-products-table-container');
       if (!this.$container.length || !$('.andreani-products-wrap').data('async-load')) return;
       this.config = window.andreani_admin || {};
+      this.currentParams.per_page = parseInt(this.$container.data('per-page'), 10) || this.currentParams.per_page;
+      AndreaniBoxPreview.mountThumbs($('.andreani-products-wrap .andreani-toolbar__filters').get(0));
       this.loadTable();
       this.bindEvents();
     },
@@ -3112,31 +3490,9 @@
         if (!self.isLoading) self.loadTable({ paged: 1 });
       });
 
-      $(document).on('click', '.andreani-products-wrap [data-filter-group]', function() {
-        const group = $(this).attr('data-filter-group');
-        const value = $(this).attr('data-filter-value');
-        const current = self.currentParams[group] || [];
-        const next = current.indexOf(value) === -1 ? current.concat(value) : current.filter((v) => v !== value);
-        self.loadTable({ paged: 1, [group]: next });
-      });
-
-      $('#andreani-products-filters-trigger').on('click', function(e) {
-        e.stopPropagation();
-        self.toggleFilters();
-      });
-
-      $(document).on('click', function(e) {
-        if (!$(e.target).closest('#andreani-products-filters-popover, #andreani-products-filters-trigger').length) self.toggleFilters(false);
-      });
-
-      $(document).on('keydown', function(e) {
-        if (e.key === 'Escape') {
-          self.toggleFilters(false);
-        }
-      });
-
-      $('#andreani-products-filters-close').on('click', () => self.toggleFilters(false));
-      $('#andreani-products-filters-clear, #andreani-products-pills-clear').on('click', () => self.loadTable({ paged: 1, service: [], mode: [], overflow: [], package: [] }));
+      AndreaniPills.init();
+      $(document).on('andreani:pills-change', () => this.applyFilters());
+      $('#andreani-products-pills-clear').on('click', () => self.loadTable({ paged: 1, service: [], mode: [], overflow: [], package: [] }));
       $('#andreani-products-missing-link').on('click', () => self.loadTable({ paged: 1, service: ['missing'], mode: [], overflow: [], package: [] }));
 
       $(document).on('click', '.andreani-product-select', (e) => e.stopPropagation());
@@ -3152,7 +3508,7 @@
       $(document).on('click', '#andreani-products-pills-list .andreani-active-pill__remove', function() {
         const $pill = $(this).closest('.andreani-active-pill');
         const group = $pill.attr('data-pill-group');
-        self.loadTable({ paged: 1, [group]: (self.currentParams[group] || []).filter((v) => v !== $pill.attr('data-pill-value')) });
+        self.loadTable({ paged: 1, [group]: (self.currentParams[group] || []).filter((v) => v !== $pill.attr('data-pill-key')) });
       });
 
       $(document).on('click', '.andreani-per-page__btn', function() {
@@ -3173,7 +3529,10 @@
 
     loadTable(extra) {
       const self = this;
-      if (self.isLoading) return;
+      if (self.isLoading) {
+        self.pendiente = Object.assign(self.pendiente || {}, extra);
+        return;
+      }
 
       const editor = window.AndreaniProductEdit;
       if (editor && editor.$row) {
@@ -3208,6 +3567,7 @@
             AndreaniBoxPreview.mountThumbs(self.$container.get(0));
             AndreaniBoxPreview.mountIcons(self.$container.get(0));
             AndreaniBoxPreview.mountArt(self.$container.get(0));
+            AndreaniTestCart.paintRows();
             self.updateCounts(res.data.counts);
             self.updateAnalyzing(res.data.analyzing);
             self.updateBulk();
@@ -3218,7 +3578,12 @@
         .fail(() => AndreaniLoader.hide(self.$container, () => {
           self.$container.html('<p class="andreani-products-empty">' + escapeHtml((self.config.i18n || {}).products_error || 'Error al cargar.') + '</p>');
         }))
-        .always(() => { self.isLoading = false; });
+        .always(() => {
+          self.isLoading = false;
+          const pendiente = self.pendiente;
+          self.pendiente = null;
+          if (pendiente) self.loadTable(pendiente);
+        });
     },
 
     updateBulk() {
@@ -3313,37 +3678,31 @@
       $('#andreani-products-missing').prop('hidden', !(counts.missing > 0));
     },
 
-    toggleFilters(open) {
-      const show = open === undefined ? $('#andreani-products-filters-popover').prop('hidden') : open;
-      $('#andreani-products-filters-popover').prop('hidden', !show);
-      $('#andreani-products-filters-trigger').attr('aria-expanded', show ? 'true' : 'false');
+    applyFilters() {
+      const next = { paged: 1, service: [], mode: [], overflow: [], package: [] };
+      $('.andreani-products-wrap [data-filter-check]:checked').each(function () {
+        next[$(this).attr('data-filter-check')].push(this.value);
+      });
+      this.loadTable(next);
     },
 
     renderFilters() {
       const params = this.currentParams;
-      const pills = [];
+      const aplicados = [];
 
-      $('.andreani-products-wrap [data-filter-group]').each(function() {
-        const group = $(this).attr('data-filter-group');
-        const value = $(this).attr('data-filter-value');
-        const on = (params[group] || []).indexOf(value) !== -1;
-        $(this).attr('aria-pressed', on ? 'true' : 'false').toggleClass('andreani-chip--active', on);
-        if (on) pills.push({ group, value, label: $(this).attr('data-filter-label'), icon: $(this).find('.andr-service-icon').attr('src') });
+      $('.andreani-products-wrap [data-filter-check]').each(function () {
+        const group = $(this).attr('data-filter-check');
+        const on = (params[group] || []).indexOf(this.value) !== -1;
+        this.checked = on;
+        if (on) {
+          aplicados.push({ type: 'check', group, key: this.value, label: $(this).attr('data-label'), icon: $(this).closest('label').find('.andr-service-icon').attr('src') });
+        }
       });
 
-      const $count = $('#andreani-products-filters-trigger .andreani-filter-trigger__count');
-      $count.text(pills.length).prop('hidden', !pills.length);
-      $('#andreani-products-filters-trigger').toggleClass('is-active', pills.length > 0);
-
-      const $list = $('#andreani-products-pills-list').empty();
-      pills.forEach((pill) => {
-        const $el = $('<span class="andreani-active-pill"><span class="andreani-active-pill__text"></span>'
-          + '<button type="button" class="andreani-active-pill__remove" aria-label="Quitar filtro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></span>');
-        $el.attr({ 'data-pill-group': pill.group, 'data-pill-value': pill.value }).find('.andreani-active-pill__text').text(pill.label);
-        if (pill.icon) $el.find('.andreani-active-pill__text').prepend($('<img class="andr-service-icon" alt="" aria-hidden="true">').attr('src', pill.icon));
-        $list.append($el);
+      $('.andreani-products-wrap .andreani-pill').each(function () {
+        AndreaniPills.setCount($(this), $(this).find('[data-filter-check]:checked').length);
       });
-      $('#andreani-products-pills').toggleClass('is-active', pills.length > 0);
+      AndreaniPills.renderApplied($('#andreani-products-pills'), aplicados);
     },
 
     flash(message, warnings) {
@@ -3515,11 +3874,19 @@
         getDraft: () => this.previewPayload(),
         hint: () => (this.currentMode() === this.MODE_MULTIBULTO && this.packageMode() !== 'juego' ? AndreaniBoxPreview.ignoredHint(this.collectBultos()) : ''),
         blocked: () => (this.currentMode() === this.MODE_APILADO && !this.collectApilado() ? (this.strings().stack_incomplete || '') : (this.currentMode() === this.MODE_MULTIBULTO && this.packageMode() !== 'juego' ? AndreaniBoxPreview.incompleteText(this.collectBultos()) : '')),
-        onResult: (bigger) => AndreaniBoxPreview.applyBadge($('#andreani-edit-bigger-status'), { missing: false, reason: bigger }, {
-          ok: this.strings().box_status_ok,
-          bigger: this.strings().box_status_bigger,
-          missing: this.strings().box_status_missing,
-        }),
+        onRead: (found) => this.flow.info(found),
+        quantity: () => (this.flow ? this.flow.quantity() : 1),
+      });
+      this.flow = AndreaniBoxPreview.createFlow({
+        root: this.$panel.get(0),
+        units: this.config.units || { weight: 'kg', dimension: 'cm' },
+        onStep: () => {
+          if (this.$row) this.preview.refresh();
+        },
+        onCancel: () => {
+          this.open(this.$row);
+          this.flow.read();
+        },
       });
       this.picker = window.AndreaniPackagePicker.create({
         root: this.$panel.find('[data-andr="package"]'),
@@ -3596,8 +3963,6 @@
         }
       });
 
-      $('#andreani-product-edit-cancel').on('click', () => this.requestClose());
-
       $('#andreani-edit-discard').on('click', () => {
         const then = self.pending;
         self.pending = null;
@@ -3657,13 +4022,6 @@
       $('#andreani-product-edit-save').on('click', () => this.save());
       $('#andreani-edit-discard-go').on('click', () => this.save(true));
       $('#andreani-edit-discard-cancel').on('click', () => $('#andreani-edit-confirm-discard').prop('hidden', true));
-      $('#andreani-edit-quote-submit').on('click', () => this.quote());
-      this.$panel.on('input change', '[data-andr="qty-input"]', () => this.markQuoteStale());
-    },
-
-    markQuoteStale() {
-      const $results = $('#andreani-edit-quote-results');
-      if (!$results.prop('hidden') && $results.children().length) $results.addClass('is-stale');
     },
 
     numAttr($row, key) {
@@ -3675,7 +4033,7 @@
         this.currentMode(),
         this.overflowValue(),
         this.picker ? this.picker.value() : '',
-        this.$panel.find('input[type="number"], input[type="text"]').not('#andreani-edit-quote-cp, [data-andr="qty-input"]').map((i, el) => el.value).get(),
+        this.$panel.find('input[type="number"], input[type="text"]').map((i, el) => el.value).get(),
       ]);
     },
 
@@ -3723,9 +4081,7 @@
       this.$row = $row;
 
       $('#andreani-edit-product-id').val($row.attr('data-product-id'));
-      const productName = $row.attr('data-name') || '';
       const editUrl = $row.attr('data-edit-url') || '';
-      $('#andreani-edit-product-name').text(productName).attr('title', productName);
       $('#andreani-edit-product-link').attr('href', editUrl || '#').prop('hidden', !editUrl);
       this.wooSku = $row.attr('data-woo-sku') || '';
       $('#andreani-edit-sku').val($row.attr('data-sku') || '');
@@ -3738,8 +4094,6 @@
       $('#andreani-edit-width').val(this.numAttr($row, 'width'));
       $('#andreani-edit-height').val(this.numAttr($row, 'height'));
       $('#andreani-edit-message').hide().text('').removeClass('andreani-products-inline-msg--success andreani-products-inline-msg--error');
-      $('#andreani-edit-quote-results').prop('hidden', true).removeClass('is-stale').empty();
-      $('#andreani-edit-quote-cp').val(AndreaniQuoteCp.get());
       $('#andreani-edit-confirm').prop('hidden', true);
       $('#andreani-edit-apilado-invalid, #andreani-edit-bultos-invalid').hide();
 
@@ -3765,7 +4119,9 @@
 
       $row.attr('aria-expanded', 'true').closest('.andreani-product-entry').addClass('is-open');
 
+      this.flow.read();
       if ($row.attr('data-missing') === '1') {
+        this.flow.edit(2, false);
         this.$panel.find('.andreani-product-dims input').filter(function() { return !parseFloat($(this).val()); }).first().trigger('focus');
       }
     },
@@ -3977,6 +4333,7 @@
 
     previewPayload() {
       const draft = this.draftPayload();
+      draft.product_id = $('#andreani-edit-product-id').val();
       if (this.currentMode() === this.MODE_MULTIBULTO && this.packageMode() !== 'juego') {
         draft.bultos_json = JSON.stringify(AndreaniBoxPreview.completeBultos(this.collectBultos()));
       }
@@ -4015,39 +4372,29 @@
       return this.isValidApilado(a) ? a : null;
     },
 
-    recalcStatus() {
-      this.markQuoteStale();
+    describe() {
       const mode = this.currentMode();
       const eff = this.effectiveInputs();
+      const pkg = this.picker && this.picker.effective();
+      const apilado = this.collectApilado();
+      const boxes = [{ length: eff.length, width: eff.width, height: eff.height, weight: eff.weight }];
 
-      AndreaniBoxPreview.applyBadge($('#andreani-edit-bigger-status'), AndreaniBoxPreview.evaluateProduct({
-        weight: eff.weight,
-        length: eff.length,
-        width: eff.width,
-        height: eff.height,
-        mode: mode,
-        apilado: mode === this.MODE_APILADO ? this.apiladoForPreview() : null,
-        bultos: mode === this.MODE_MULTIBULTO ? eff.bultos : [],
-        unitsPerBox: mode === this.MODE_SINGLE ? this.unitsValue() : 1,
-      }), {
-        ok: this.strings().box_status_ok,
-        bigger: this.strings().box_status_bigger,
-        missing: this.strings().box_status_missing,
+      this.flow.render({
+        mode,
+        missing: !(eff.weight > 0 && eff.length > 0 && eff.width > 0 && eff.height > 0),
+        units: mode === this.MODE_APILADO ? (apilado ? apilado.maxStackableUnits : 0) : this.unitsValue(),
+        packageName: pkg && pkg.name ? pkg.name : '',
+        boxes: mode === this.MODE_MULTIBULTO ? boxes.concat(eff.bultos.map((b) => ({ length: b.depth, width: b.width, height: b.height, weight: b.weight }))) : boxes,
       });
-
-      AndreaniBoxPreview.syncCapacity(this.$panel, { mode, overflow: this.overflowValue() });
-
-      this.preview.refresh();
     },
 
-    apiladoForPreview() {
-      const a = this.collectApilado();
-      return a && {
-        maxUnits: a.maxStackableUnits,
-        incH: a.unitIncrementHeight,
-        incW: a.unitIncrementWidth,
-        incD: a.unitIncrementDepth,
-      };
+    recalcStatus() {
+      const mode = this.currentMode();
+
+      AndreaniBoxPreview.syncCapacity(this.$panel, { mode, overflow: this.overflowValue() });
+      this.describe();
+
+      this.preview.refresh();
     },
 
     discardedConfig() {
@@ -4073,12 +4420,14 @@
       // El apilado inválido no se descarta en silencio: sin esto el guardado
       // vuelve OK y el producto sigue cotizando una caja por unidad.
       if (mode === this.MODE_APILADO && !apilado) {
+        this.flow.edit(2, false);
         $('#andreani-edit-apilado-invalid').show();
         $('#andreani-edit-apilado-max-units').trigger('focus');
         return;
       }
 
       if (mode === this.MODE_MULTIBULTO && this.packageMode() !== 'juego' && this.partialCards().length) {
+        this.flow.edit(2, false);
         const $partial = this.partialCards();
         $partial.find('.andreani-bulto-card__incomplete').show();
         $partial.first().find('input[type="number"]').filter(function() { return !(parseFloat($(this).val()) > 0); }).first().trigger('focus');
@@ -4087,6 +4436,7 @@
       }
 
       if (mode === this.MODE_MULTIBULTO && this.packageMode() !== 'juego' && !this.hasCompleteBulto()) {
+        this.flow.edit(2, false);
         $('#andreani-edit-bultos-invalid').show();
         $('#andreani-bultos-cards .andreani-bulto-card').first().find('input').first().trigger('focus');
         return;
@@ -4118,8 +4468,10 @@
             AndreaniBoxPreview.mountThumbs($newRow.get(0));
             AndreaniBoxPreview.mountIcons($newRow.get(0));
             AndreaniBoxPreview.mountArt($newRow.get(0));
+            AndreaniTestCart.refresh($newRow);
             AndreaniProductsGrid.updateCounts(res.data.counts);
             AndreaniProductsGrid.flash(i18n.editor_saved || 'Producto actualizado.');
+            self.open($newRow);
           } else {
             $msg.text((res.data && res.data.message) || i18n.save_dims_error || 'Error.')
               .addClass('andreani-products-inline-msg--error').show();
@@ -4127,6 +4479,7 @@
         })
         .fail((xhr) => {
           const data = self.serverError(xhr);
+          if (data.field) self.flow.edit(2, false);
           if (data.field === 'apilado') {
             $('#andreani-edit-apilado-invalid').text(data.message).show();
             $('#andreani-edit-apilado-max-units').trigger('focus');
@@ -4145,44 +4498,26 @@
         });
     },
 
-    quote() {
-      const $btn = $('#andreani-edit-quote-submit');
-      const $results = $('#andreani-edit-quote-results').removeClass('is-stale');
-
-      if (!AndreaniQuoteCp.require($('#andreani-edit-quote-cp'), $results)) return;
-
-      AndreaniQuote.loading($results);
-      $btn.prop('disabled', true);
-
-      $.post(this.config.ajax_url || ajaxurl, $.extend({
-        action:     'andreani_test_quote',
-        nonce:      this.config.nonce_test_quote,
-        product_id: $('#andreani-edit-product-id').val(),
-        cp_destino: ($('#andreani-edit-quote-cp').val() || '').trim(),
-        quantity:   this.$panel.find('[data-andr="qty-input"]').val() || 1,
-      }, this.draftPayload()))
-        .done((res) => AndreaniLoader.hide($results, () => AndreaniQuote.show($results, res)))
-        .fail((xhr) => AndreaniLoader.hide($results, () => AndreaniQuote.show($results, null, xhr)))
-        .always(() => { $btn.prop('disabled', false); });
-    },
   };
 
   /* ========================================
-   * CART SIMULATOR (AndreaniCartSim)
+   * CARRITO DE PRUEBA (AndreaniTestCart)
    * ======================================== */
-  const AndreaniCartSim = {
+  const AndreaniTestCart = {
     config: window.andreani_admin || {},
-    $modal: null,
+    $panel: null,
     lines: [],
-    searchTimer: null,
-    searchXhr: null,
-    lastQuery: null,
-    simTimer: null,
+    timer: null,
+    pendingSim: false,
+    quotePending: false,
+    bigger: false,
+    ratesBigger: false,
     simRequest: 0,
+    quoteRequest: 0,
 
     init() {
-      this.$modal = $('#andreani-cart-sim-modal');
-      if (!this.$modal.length) return;
+      this.$panel = $('#andreani-test-cart');
+      if (!this.$panel.length) return;
       this.config = window.andreani_admin || {};
       AndreaniBoxPreview.configure($.extend({}, this.config.box_preview, { i18n: (this.config.i18n || {}).dispatch || {} }));
       this.bindEvents();
@@ -4195,173 +4530,159 @@
     bindEvents() {
       const self = this;
 
-      $('#andreani-cart-sim-open').on('click', () => {
-        self.$modal.show();
-        self.renderLines();
+      $(document).on('click', '.andreani-cart-add', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const $row = $(this).closest('.andreani-product-item');
+        self.add({
+          id: parseInt($row.attr('data-product-id'), 10),
+          name: $row.attr('data-name'),
+          thumb: $row.find('.andreani-product-item__thumb-cell').html()
+        });
       });
 
-      this.$modal.on('click', '.andreani-modal__close, .andr-modal__backdrop', () => this.$modal.hide());
-
-      this.$modal.on('input', '#andreani-sim-search', () => self.searchSoon());
-
-      this.$modal.on('focus', '#andreani-sim-search', () => {
-        const q = self.query();
-        if (q === self.lastQuery && $('#andreani-sim-results').children().length) {
-          $('#andreani-sim-results').prop('hidden', false);
-        } else if (q === '') {
-          self.search();
-        }
+      $('#andreani-test-cart-toggle').on('click', () => (this.$panel.prop('hidden') ? this.open() : this.close()));
+      $('#andreani-test-cart-close').on('click', () => this.close());
+      // En window: corre después de modales, pills y pasos, que marcan el Escape que consumen.
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented && !this.$panel.prop('hidden') && !$('.andr-modal:visible').length) this.close();
       });
 
-      this.$modal.on('click', (e) => {
-        if (!$(e.target).closest('.andreani-sim__search').length) $('#andreani-sim-results').prop('hidden', true);
-      });
-
-      this.$modal.on('click', '.andreani-sim__result:not([disabled])', function() {
-        self.addLine($(this).data('product'));
-        $('#andreani-sim-search').val('');
-        $('#andreani-sim-results').prop('hidden', true).empty();
-        self.lastQuery = null;
-      });
-
-      this.$modal.on('click', '.andreani-sim__remove', function() {
+      this.$panel.on('click', '[data-cart-step]', function () {
         const id = parseInt($(this).attr('data-id'), 10);
-        self.lines = self.lines.filter((l) => l.id !== id);
-        self.renderLines();
-      });
-
-      this.$modal.on('click', '.andreani-sim__step', function() {
-        const id = parseInt($(this).attr('data-id'), 10);
-        const delta = parseInt($(this).attr('data-d'), 10);
+        const delta = parseInt($(this).attr('data-cart-step'), 10);
         self.lines = self.lines
           .map((l) => (l.id === id ? Object.assign({}, l, { qty: Math.min(99, l.qty + delta) }) : l))
           .filter((l) => l.qty > 0);
-        self.renderLines();
+        self.changed();
+      });
+      this.$panel.on('click', '[data-cart-remove]', function () {
+        const id = parseInt($(this).attr('data-cart-remove'), 10);
+        self.lines = self.lines.filter((l) => l.id !== id);
+        self.changed();
       });
 
-      $('#andreani-sim-quote').on('click', () => this.quote());
-      this.$modal.on('keydown', '#andreani-sim-cp', (e) => {
-        if (e.key === 'Enter') this.quote();
+      $('#andreani-test-cart-cp').on('input change', (e) => {
+        const cp = e.target.value.trim();
+        if (cp === this.cp) return;
+        this.cp = cp;
+        this.schedule(false);
       });
-    },
-
-    thumbHtml(url, packages) {
-      return url
-        ? '<img class="andreani-product-item__thumb" src="' + escapeAttr(url) + '" alt="">'
-        : '<span class="andreani-product-item__thumb-cell"><svg class="andreani-product-item__box" viewBox="0 0 48 48" aria-hidden="true" data-andr-thumb="' + escapeAttr(JSON.stringify(packages || [])) + '"></svg></span>';
-    },
-
-    metaHtml(p) {
-      return [p.sku ? escapeHtml('SKU ' + p.sku) : '', howHtml(p.mode, p.how)].filter(Boolean).join(' · ');
-    },
-
-    query() {
-      return ($('#andreani-sim-search').val() || '').trim();
-    },
-
-    searchSoon() {
-      clearTimeout(this.searchTimer);
-      if (this.searchXhr) this.searchXhr.abort();
-
-      if (this.query().length === 1) {
-        $('#andreani-sim-results').prop('hidden', true);
-        return;
-      }
-
-      this.searchTimer = setTimeout(() => this.search(), 300);
-    },
-
-    search() {
-      const self = this;
-      const $results = $('#andreani-sim-results');
-      const q = this.query();
-
-      if (this.searchXhr) this.searchXhr.abort();
-
-      AndreaniLoader.show($results.prop('hidden', false), { size: 'sm', text: this.t('loader_products_update') });
-
-      this.searchXhr = $.post(this.config.ajax_url || ajaxurl, {
-        action: 'andreani_sim_search',
-        nonce:  this.config.nonce_sim_search,
-        s:      q,
-      }).done((res) => AndreaniLoader.hide($results, () => {
-        if (!res.success) {
-          $results.prop('hidden', true);
-          return;
+      $('#andreani-test-cart-cp').on('blur', (e) => {
+        const cp = e.target.value.trim();
+        if (cp && !this.cpCompleto(cp) && this.lines.length) {
+          AndreaniQuote.error($('#andreani-test-cart-rates'), this.t('origen_cp_invalido'));
         }
-        self.lastQuery = q;
-        const results = res.data.results || [];
-        let html = '';
-        results.forEach((p, i) => {
-          html += '<button type="button" class="andreani-sim__result" data-index="' + i + '"' + (p.missing ? ' disabled' : '') + '>'
-            + self.thumbHtml(p.thumb, p.packages)
-            + '<span class="andreani-sim__result-text"><span class="andreani-product-item__name">' + escapeHtml(p.name) + '</span>'
-            + '<span class="andreani-product-item__sku">' + self.metaHtml(p) + '</span></span>'
-            + (p.missing ? '<span class="andr-badge andr-badge--warning andr-badge--sm">' + escapeHtml(self.t('sim_missing')) + '</span>' : '')
-            + '</button>';
-        });
-        if (results.length >= res.data.limit) {
-          html += '<p class="andr-dispatch__message">' + escapeHtml(self.t('sim_limit').replace('%d', res.data.limit)) + '</p>';
-        }
-        $results.html(html || '<p class="andr-dispatch__message">' + escapeHtml(self.t('sim_no_results')) + '</p>').prop('hidden', false);
-        AndreaniBoxPreview.mountThumbs($results.get(0));
-        AndreaniBoxPreview.mountIcons($results.get(0));
-        $results.find('.andreani-sim__result').each(function(i) { $(this).data('product', results[i]); });
-      })).fail((xhr, status) => {
-        if (status !== 'abort') AndreaniLoader.hide($results, () => $results.prop('hidden', true));
       });
     },
 
-    addLine(product) {
+    open() {
+      this.$panel.prop('hidden', false);
+      $('.andreani-products-wrap').addClass('has-test-cart');
+      $('#andreani-test-cart-toggle').attr('aria-expanded', 'true');
+      $('#andreani-test-cart-close').trigger('focus');
+      this.schedule(true);
+    },
+
+    close() {
+      this.$panel.prop('hidden', true);
+      $('.andreani-products-wrap').removeClass('has-test-cart');
+      $('#andreani-test-cart-toggle').attr('aria-expanded', 'false').trigger('focus');
+    },
+
+    add(product) {
       const found = this.lines.find((l) => l.id === product.id);
       if (found) {
         found.qty = Math.min(99, found.qty + 1);
       } else {
-        this.lines.push({ id: product.id, name: product.name, thumb: product.thumb, packages: product.packages, how: product.how, mode: product.mode, qty: 1 });
+        this.lines.push(Object.assign({ qty: 1 }, product));
       }
+      this.changed();
+    },
+
+    refresh($row) {
+      const line = this.lines.find((l) => l.id === parseInt($row.attr('data-product-id'), 10));
+      if (line) {
+        line.name = $row.attr('data-name');
+        line.thumb = $row.find('.andreani-product-item__thumb-cell').html();
+        this.changed();
+      }
+    },
+
+    changed() {
       this.renderLines();
+      this.paintRows();
+      this.schedule(true);
+    },
+
+    paintRows() {
+      const total = this.lines.reduce((sum, l) => sum + l.qty, 0);
+      $('.andreani-toolbar__sim-count').text(total).prop('hidden', !total);
+
+      $('.andreani-cart-add').each((_, boton) => {
+        const id = parseInt($(boton).closest('.andreani-product-item').attr('data-product-id'), 10);
+        const line = this.lines.find((l) => l.id === id);
+        $(boton).toggleClass('is-in-cart', Boolean(line)).find('.andreani-cart-add__qty').text(line ? line.qty : '+');
+      });
     },
 
     renderLines() {
-      let html = '';
-      this.lines.forEach((l) => {
-        html += '<div class="andreani-sim__line">'
-          + this.thumbHtml(l.thumb, l.packages)
-          + '<span class="andreani-sim__line-text"><span class="andreani-product-item__name">' + escapeHtml(l.name) + '</span>'
-          + '<span class="andr-chip" data-line-chip="' + l.id + '"></span>'
-          + (l.how ? '<span class="andreani-product-item__sku">' + howHtml(l.mode, l.how) + '</span>' : '') + '</span>'
-          + '<span class="andreani-sim__stepper">'
-          + '<button type="button" class="andr-btn andr-btn--secondary andr-btn--icon andr-btn--sm andreani-sim__step" data-id="' + l.id + '" data-d="-1" aria-label="' + escapeAttr(this.t('sim_remove')) + '">&minus;</button>'
-          + '<b>' + l.qty + '</b>'
-          + '<button type="button" class="andr-btn andr-btn--secondary andr-btn--icon andr-btn--sm andreani-sim__step" data-id="' + l.id + '" data-d="1" aria-label="' + escapeAttr(this.t('sim_add')) + '">+</button>'
-          + '</span>'
-          + '<button type="button" class="andreani-icon-btn andreani-sim__remove" data-id="' + l.id + '" aria-label="' + escapeAttr(this.t('sim_remove_line')) + '" title="' + escapeAttr(this.t('sim_remove_line')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>'
-          + '</div>';
-      });
-      $('#andreani-sim-lines').html(html);
-      AndreaniBoxPreview.mountThumbs($('#andreani-sim-lines').get(0));
-      AndreaniBoxPreview.mountIcons($('#andreani-sim-lines').get(0));
-      $('#andreani-sim-empty').toggle(!this.lines.length);
-      $('#andreani-sim-rates').prop('hidden', true).empty();
-      this.simulateSoon();
+      const step = (l, delta, label, sign) => '<button type="button" class="andr-btn andr-btn--secondary andr-btn--icon andr-btn--sm" data-id="' + l.id + '" data-cart-step="' + delta + '" aria-label="' + escapeAttr(label) + '">' + sign + '</button>';
+      const html = this.lines.map((l) => '<div class="andreani-test-cart__line">'
+        + '<span class="andreani-product-item__thumb-cell">' + l.thumb + '</span>'
+        + '<span class="andreani-test-cart__name">' + escapeHtml(l.name) + '</span>'
+        + '<span class="andreani-test-cart__stepper">'
+        + step(l, -1, this.t('sim_remove'), '&minus;') + '<b>' + l.qty + '</b>' + step(l, 1, this.t('sim_add'), '+')
+        + '</span>'
+        + '<button type="button" class="andreani-icon-btn" data-cart-remove="' + l.id + '" aria-label="' + escapeAttr(this.t('sim_remove_line')) + '" title="' + escapeAttr(this.t('sim_remove_line')) + '">&times;</button>'
+        + '</div>').join('');
+
+      $('#andreani-test-cart-lines').html(html);
+      AndreaniBoxPreview.mountThumbs($('#andreani-test-cart-lines').get(0));
+      $('#andreani-test-cart-empty').prop('hidden', Boolean(this.lines.length));
+    },
+
+    // Los contadores suben ya: una respuesta pedida antes del cambio no puede pintarse encima.
+    schedule(rearmar) {
+      clearTimeout(this.timer);
+      this.quoteRequest += 1;
+      $('#andreani-test-cart-rates').attr('aria-busy', 'true').addClass('andr-stale');
+      if (rearmar) {
+        this.simRequest += 1;
+        $('#andreani-test-cart-result, #andreani-test-cart-stage').addClass('andr-stale').attr('aria-busy', 'true');
+      }
+      this.pendingSim = this.pendingSim || rearmar;
+      this.timer = setTimeout(() => {
+        if (this.$panel.prop('hidden')) return;
+        if (this.pendingSim) this.simulate();
+        this.pendingSim = false;
+        this.quote();
+      }, 350);
+    },
+
+    siluetas($results) {
+      $results.removeClass('andr-stale').attr('aria-busy', 'true').html(
+        '<span class="screen-reader-text" role="status">' + escapeHtml(this.t('quote_loading')) + '</span>'
+        + '<span class="andr-skeleton" aria-hidden="true"></span>'.repeat(this.bigger ? 1 : 2)
+      );
+    },
+
+    cpCompleto(cp) {
+      return /^(\d{4}|[A-Za-z]\d{4}[A-Za-z]{3})$/.test(cp);
     },
 
     payloadLines() {
       return this.lines.map((l) => ({ product_id: l.id, quantity: l.qty }));
     },
 
-    simulateSoon() {
-      clearTimeout(this.simTimer);
-      this.simTimer = setTimeout(() => this.simulate(), 250);
-    },
-
     simulate() {
       const self = this;
-      const paint = (packages, mixed, force, forceReason, forceNote, storeBox) => AndreaniBoxPreview.paint({
+      const paint = (packages, mixed, force, forceReason, forceNote, storeBox, verdict) => AndreaniBoxPreview.paint({
+        verdict: verdict,
         advice: true,
         storeBox: storeBox || null,
-        svg: document.getElementById('andreani-sim-stage'),
-        result: document.getElementById('andreani-sim-result'),
+        svg: document.getElementById('andreani-test-cart-stage'),
+        result: document.getElementById('andreani-test-cart-result'),
         packages: packages,
         cart: true,
         list: true,
@@ -4371,76 +4692,80 @@
         forceNote: forceNote,
         emptyText: self.t('sim_empty_preview'),
       });
-      const id = ++this.simRequest;
-      const $skipped = $('#andreani-sim-skipped');
+      const id = this.simRequest;
+      const $skipped = $('#andreani-test-cart-skipped');
+      const listo = () => $('#andreani-test-cart-result, #andreani-test-cart-stage').removeClass('andr-stale').removeAttr('aria-busy');
 
       if (!this.lines.length) {
         $skipped.prop('hidden', true);
         paint([], false);
+        listo();
         return;
       }
+
+      const fallo = () => {
+        if (id !== self.simRequest) return;
+        listo();
+        paint([], false);
+        $skipped.text(self.t('network_error')).prop('hidden', false);
+      };
 
       $.post(this.config.ajax_url || ajaxurl, {
         action: 'andreani_simulate_cart',
         nonce:  this.config.nonce_simulate_cart,
         lines:  this.payloadLines(),
       }).done((res) => {
-        if (id !== self.simRequest || !res.success) return;
+        if (id !== self.simRequest) return;
+        listo();
+        if (!res.success) {
+          fallo();
+          return;
+        }
         const packages = res.data.packages || [];
         const names = self.lines.filter((l) => (res.data.skipped || []).indexOf(l.id) !== -1).map((l) => l.name);
         const strings = (self.config.i18n || {}).dispatch || {};
-        const reason = res.data.force_reason;
         const forcing = res.data.force_bigger ? self.lines.find((l) => l.id === parseInt(res.data.force_line, 10)) : null;
-        let forceNote = forcing ? AndreaniBoxPreview.fill(reason === 'multibulto' ? strings.cart_forced_multi : strings.cart_forced_separate, forcing.name) : '';
+        let forceNote = forcing ? AndreaniBoxPreview.fill(res.data.force_reason === 'multibulto' ? strings.cart_forced_multi : strings.cart_forced_separate, forcing.name) : '';
         if (forceNote && res.data.force_bundle) forceNote += ' ' + strings.cart_rest_together;
-        const bigger = paint(packages, new Set(packages.map((p) => p.product_id)).size > 1, !!res.data.force_bigger, res.data.force_reason, forceNote, res.data.store_box);
+        const bigger = paint(packages, new Set(packages.map((p) => p.product_id)).size > 1, !!res.data.force_bigger, res.data.force_reason, forceNote, res.data.store_box, res.data.verdict);
         if (!bigger && forceNote) {
-          document.getElementById('andreani-sim-result').insertAdjacentHTML('beforeend', '<span class="andr-dispatch__note">' + $('<div>').text(forceNote).html() + '</span>');
+          document.getElementById('andreani-test-cart-result').insertAdjacentHTML('beforeend', '<span class="andr-dispatch__note">' + escapeHtml(forceNote) + '</span>');
         }
-        const labels = {};
-        const placed = {};
-        packages.forEach((p) => {
-          labels[p.product_id] = (labels[p.product_id] || 0) + AndreaniBoxPreview.countOf(p);
-          placed[p.product_id] = placed[p.product_id] || (p.assigned && p.assigned.name ? AndreaniBoxPreview.fill(strings.pkg_in_box, p.assigned.name) : (p.fixed ? strings.chip_own_box : ''));
-        });
-        self.lines.forEach((l) => {
-          const count = labels[l.id] || 1;
-          const text = bigger ? (count === 1 ? strings.chip_boxes_one : AndreaniBoxPreview.fill(strings.chip_boxes_many, count)) : (placed[l.id] || strings.chip_in_pack);
-          $('[data-line-chip="' + l.id + '"]')
-            .text(text)
-            .toggleClass('is-many', bigger && count > 1);
-        });
         $skipped.text(names.length ? self.t('sim_skipped') + ' ' + names.join(', ') : '').prop('hidden', !names.length);
-      }).fail(() => {
-        if (id !== self.simRequest) return;
-        paint([], false);
-        $skipped.text(self.t('network_error')).prop('hidden', false);
-      });
+        self.bigger = bigger;
+        // Las tarifas viejas de otro servicio no sirven ni atenuadas.
+        if (self.quotePending && self.ratesBigger !== bigger) self.siluetas($('#andreani-test-cart-rates'));
+      }).fail(fallo);
     },
 
     quote() {
-      const $btn = $('#andreani-sim-quote');
-      const $results = $('#andreani-sim-rates');
+      const $results = $('#andreani-test-cart-rates');
+      const cp = String($('#andreani-test-cart-cp').val() || '').trim();
+      const id = this.quoteRequest;
 
-      if (!this.lines.length) {
-        AndreaniQuote.error($results, this.t('sim_empty_preview'));
+      if (!this.lines.length || !this.cpCompleto(cp)) {
+        $results.prop('hidden', true).removeAttr('aria-busy').removeClass('andr-stale').empty();
         return;
       }
 
-      if (!AndreaniQuoteCp.require($('#andreani-sim-cp'), $results)) return;
+      if (!$results.find('.andr-rate').length) this.siluetas($results);
+      $results.prop('hidden', false);
+      this.quotePending = true;
 
-      AndreaniQuote.loading($results);
-      $btn.prop('disabled', true);
+      const mostrar = (res, xhr) => {
+        this.quotePending = false;
+        this.ratesBigger = this.bigger;
+        AndreaniQuote.show($results, res, xhr);
+      };
 
       $.post(this.config.ajax_url || ajaxurl, {
         action:     'andreani_test_quote',
         nonce:      this.config.nonce_test_quote,
-        cp_destino: ($('#andreani-sim-cp').val() || '').trim(),
+        cp_destino: cp,
         lines:      this.payloadLines(),
       })
-        .done((res) => AndreaniLoader.hide($results, () => AndreaniQuote.show($results, res)))
-        .fail((xhr) => AndreaniLoader.hide($results, () => AndreaniQuote.show($results, null, xhr)))
-        .always(() => { $btn.prop('disabled', false); });
+        .done((res) => { if (id === this.quoteRequest) mostrar(res); })
+        .fail((xhr) => { if (id === this.quoteRequest) mostrar(null, xhr); });
     },
   };
 
@@ -4451,17 +4776,18 @@
     AndreaniAdmin.init();
     AndreaniShipments.init();
     AndreaniPrintSettings.init();
-    AndreaniTableLoader.init();
     AndreaniInfoBox.init();
     AndreaniTabs.init();
     AndreaniGrid.init();
+    // Después de AndreaniGrid: primero la fecha de la URL tiene que estar en los inputs.
+    AndreaniTableLoader.init();
     AndreaniFilters.init();
     AndreaniBulkBar.init();
     AndreaniRowExpander.init();
     AndreaniOrderPacking.init();
     AndreaniProductsGrid.init();
     AndreaniProductEdit.init();
-    AndreaniCartSim.init();
+    AndreaniTestCart.init();
   });
 
   window.AndreaniAdmin = AndreaniAdmin;
@@ -4478,60 +4804,19 @@
   window.AndreaniProductEdit = AndreaniProductEdit;
   const AndreaniQuoteCp = {
     key: 'andreani_quote_cp',
-    selector: '#andreani-edit-quote-cp, #andreani-sim-cp',
 
-    get() {
+    init() {
+      const $input = $('#andreani-test-cart-cp');
       try {
-        return window.sessionStorage.getItem(this.key) || '';
-      } catch (e) {
-        return '';
-      }
-    },
-
-    set(value) {
-      try {
-        if (value) {
-          window.sessionStorage.setItem(this.key, value);
-        } else {
-          window.sessionStorage.removeItem(this.key);
-        }
+        if (!$input.val()) $input.val(window.sessionStorage.getItem(this.key) || '');
+        $input.on('input change', () => window.sessionStorage.setItem(this.key, $input.val().trim()));
       } catch (e) {
         return;
       }
     },
-
-    clearError($inputs) {
-      $inputs.removeClass('is-invalid').removeAttr('aria-invalid').siblings('.andr-quote-field__error').remove();
-    },
-
-    require($input, $results) {
-      this.clearError($input);
-
-      if (($input.val() || '').trim()) return true;
-
-      if ($results) $results.empty().removeClass('is-stale');
-      const text = ((window.andreani_admin || {}).i18n || {}).quote_cp_required || '';
-      $input.addClass('is-invalid').attr('aria-invalid', 'true').after('<span class="andr-quote-field__error" role="alert">' + escapeHtml(text) + '</span>').trigger('focus');
-      return false;
-    },
-
-    init() {
-      const saved = this.get();
-      if (saved) {
-        $(this.selector).each(function () {
-          if (!this.value) this.value = saved;
-        });
-      }
-      $(document).on('input change', this.selector, (e) => {
-        const value = (e.currentTarget.value || '').trim();
-        if (value) this.clearError($(this.selector));
-        this.set(value);
-        $(this.selector).not(e.currentTarget).val(value);
-      });
-    },
   };
 
-  window.AndreaniCartSim = AndreaniCartSim;
+  window.AndreaniTestCart = AndreaniTestCart;
   window.AndreaniQuoteCp = AndreaniQuoteCp;
 
   $(function () {

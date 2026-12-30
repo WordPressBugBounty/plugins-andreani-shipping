@@ -65,6 +65,7 @@ class Andreani_Plugin {
                 'includes/admin/class-andreani-shipment-detail-view.php',
                 'includes/admin/class-andreani-order-packing.php',
                 'includes/admin/class-andreani-shipment-status.php',
+                'includes/admin/class-andreani-shipments-filters.php',
                 'includes/admin/class-andreani-shipments-list.php',
                 'includes/admin/class-andreani-products-list.php',
                 'includes/admin/class-andreani-shipments-hydrator.php',

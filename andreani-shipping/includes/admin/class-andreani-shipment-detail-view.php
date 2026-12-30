@@ -8,6 +8,33 @@ defined( 'ABSPATH' ) || exit;
 class Andreani_Shipment_Detail_View {
 
 	/**
+	 * @return array{nombre:string,direccion:string}|null Sucursal donde Andreani espera un envío Bigger.
+	 */
+	private static function dispatch_branch( $order, $delivery_mode ) {
+		$sucursal = $order->get_meta( '_order_andreani_sucursal_despacho', true );
+
+		if ( ! Andreani_Contract::is_bigger_mode( $delivery_mode ) || ! is_array( $sucursal ) || empty( $sucursal['nombre'] ) ) {
+			return null;
+		}
+
+		return array(
+			'nombre'    => (string) $sucursal['nombre'],
+			'direccion' => isset( $sucursal['direccion'] ) ? (string) $sucursal['direccion'] : '',
+		);
+	}
+
+	private static function render_dispatch_notice( $sucursal ) {
+		if ( ! $sucursal ) {
+			return '';
+		}
+
+		/* translators: %s: nombre de la sucursal donde se despacha. */
+		$texto = sprintf( __( 'Despachalo en %s', 'andreani-shipping' ), $sucursal['nombre'] );
+
+		return '<p class="andreani-detail__despacho" title="' . esc_attr( trim( $sucursal['nombre'] . ', ' . $sucursal['direccion'], ', ' ) ) . '">' . Andreani_Product_Bultos::service_icon( 'bigger' ) . '<span>' . esc_html( $texto ) . '</span></p>';
+	}
+
+	/**
 	 * Render del detalle expandido de un envío.
 	 *
 	 * @param int        $order_id ID de la orden WC.
@@ -259,12 +286,6 @@ class Andreani_Shipment_Detail_View {
 			$sync_tooltip = esc_attr__( 'Pendiente de sincronización', 'andreani-shipping' );
 		}
 
-		$html .= '<header class="andreani-detail__header">';
-		$html .=   '<h3 class="andreani-detail__order">';
-		$html .=     '<span class="andreani-detail__sync-dot andreani-detail__sync-dot--' . esc_attr( $sync_state ) . '" title="' . $sync_tooltip . '" aria-label="' . $sync_tooltip . '"></span>';
-		$html .=     sprintf( /* translators: %s: número del pedido */ esc_html__( 'Pedido #%s', 'andreani-shipping' ), esc_html( $data['order_number'] ) );
-		$html .=   '</h3>';
-		$html .= '</header>';
 
 		$body_pretty = '';
 		if ( ! empty( $last_error_body ) ) {
@@ -306,7 +327,7 @@ class Andreani_Shipment_Detail_View {
 			$is_sucursal  = false !== strpos( strtolower( (string) $delivery_mode ), 'sucursal' );
 
 			$step_defs = array(
-				array( 'rank' => 1, 'label' => __( 'Pendiente de ingreso', 'andreani-shipping' ), 'icon' => $icon_clock_big ),
+				array( 'rank' => 1, 'label' => Andreani_Shipment_Status::label( Andreani_Shipment_Status::TO_SHIP ), 'icon' => $icon_clock_big ),
 				array( 'rank' => 2, 'label' => __( 'En camino', 'andreani-shipping' ),            'icon' => $icon_truck ),
 			);
 			if ( $is_sucursal ) {
@@ -415,12 +436,19 @@ class Andreani_Shipment_Detail_View {
 
 		$html .= '<div class="andreani-detail__main">';
 
+		$sucursal_despacho = self::dispatch_branch( $order, $delivery_mode );
+
 		$html .= '<div class="andr-tabs andreani-detail__tabs">';
+		$html .=   '<h3 class="andreani-detail__order">';
+		$html .=     '<span class="andreani-detail__sync-dot andreani-detail__sync-dot--' . esc_attr( $sync_state ) . '" title="' . $sync_tooltip . '" aria-label="' . $sync_tooltip . '"></span>';
+		$html .=     sprintf( /* translators: %s: número del pedido */ esc_html__( 'Pedido #%s', 'andreani-shipping' ), esc_html( $data['order_number'] ) );
+		$html .=   '</h3>';
 		$html .=   '<nav class="andr-tabs__list" role="tablist">';
 		$html .=     '<button type="button" class="andr-tabs__item andr-tabs__item--active" data-tab="resumen" role="tab" aria-selected="true">' . $icon_summary . '<span>' . esc_html__( 'Resumen', 'andreani-shipping' ) . '</span></button>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- SVG estatico interno.
 		$html .=     '<button type="button" class="andr-tabs__item" data-tab="seguimiento" role="tab" aria-selected="false">' . $icon_tracking . '<span>' . esc_html__( 'Seguimiento', 'andreani-shipping' ) . '</span></button>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- SVG estatico interno.
 		$html .=     '<button type="button" class="andr-tabs__item" data-tab="armado" role="tab" aria-selected="false">' . $icon_package . '<span>' . esc_html__( 'Cómo armarlo', 'andreani-shipping' ) . '</span></button>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- SVG estatico interno.
 		$html .=   '</nav>';
+		$html .=   self::render_dispatch_notice( $sucursal_despacho );
 
 		$html .= '<div class="andr-tabs__panel andr-tabs__panel--active" data-panel="resumen" role="tabpanel">';
 		$html .= '<div class="andreani-detail__cards-grid">';
@@ -434,6 +462,10 @@ class Andreani_Shipment_Detail_View {
 		$html .=       '<div class="andreani-detail__route-info">';
 		$html .=         '<div class="andreani-detail__route-label">' . esc_html__( 'Origen', 'andreani-shipping' ) . '</div>';
 		$html .=         '<div class="andreani-detail__route-address">' . esc_html( $origen_text ) . '</div>';
+		if ( $sucursal_despacho ) {
+			$sucursal_origen_nombre    = $sucursal_despacho['nombre'];
+			$sucursal_origen_direccion = $sucursal_despacho['direccion'];
+		}
 		if ( '' !== $sucursal_origen_nombre ) {
 			$sucursal_origen_text = $sucursal_origen_nombre;
 			if ( '' !== $sucursal_origen_direccion ) {
@@ -529,7 +561,7 @@ class Andreani_Shipment_Detail_View {
 
 		$copy_title = esc_attr__( 'Click para copiar', 'andreani-shipping' );
 
-		if ( ! empty( $data['payment_status'] ) ) {
+		if ( Andreani_Shipments_List::PAYMENT_STATUS_PAID === $data['payment_status'] ) {
 			$payment_config = Andreani_Shipments_List::get_payment_status_config( $data['payment_status'] );
 			$html .= '<div><dt>' . esc_html__( 'Pago', 'andreani-shipping' ) . '</dt>';
 			$html .=   '<dd title="' . esc_attr( $payment_config['hint'] ) . '">' . esc_html( $payment_config['label'] ) . '</dd></div>';

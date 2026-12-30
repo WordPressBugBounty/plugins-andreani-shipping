@@ -44,7 +44,6 @@ class Andreani_Product_Bultos {
 	const PREVIEW_NONCE      = 'andreani_preview_bultos';
 	const BOX_OPEN_NONCE     = 'andreani_dispatch_box_open';
 	const BOX_OPEN_META      = 'andreani_dispatch_box_open';
-	const PREVIEW_QUANTITIES = array( 1, 10, 50, 200 );
 
 	public static function get_instance() {
 		if ( null === self::$instance ) {
@@ -324,33 +323,29 @@ class Andreani_Product_Bultos {
 		return '' === $formatted ? '0' : $formatted;
 	}
 
-	public static function preview_rows_from_draft( array $draft ) {
-		list( $base, $weight_kg, $apilado, $bultos ) = self::preview_inputs( $draft );
-
-		return Andreani_Package_Builder::preview( $base, $weight_kg, $apilado, $bultos, self::PREVIEW_QUANTITIES, self::draft_units_per_box( $draft ) );
-	}
-
 	private static function draft_units_per_box( array $draft ) {
 		return isset( $draft['units_per_box'] ) ? max( 1, (int) $draft['units_per_box'] ) : 1;
 	}
 
 	/**
-	 * @param array $draft    Borrador del editor.
-	 * @param int   $quantity Unidades del pedido simulado.
-	 * @return bool Si el pedido simulado se cotiza como Bigger por la regla de cajas.
+	 * @param array $verdict type y value de Andreani_Package_Builder::api_verdict().
+	 * @return string Motivo para completar la frase "porque …".
 	 */
-	public static function preview_force_bigger_from_draft( array $draft, $quantity ) {
-		$mode = isset( $draft['mode'] ) ? $draft['mode'] : self::MODE_SINGLE;
+	public static function bigger_reason( array $verdict ) {
+		$strings = self::get_ui_strings();
+		$fixed   = array( 'labels' => 'read_why_label', 'boxes' => 'read_why_boxes', 'size' => 'read_why_size' );
 
-		if ( self::MODE_MULTIBULTO === $mode ) {
-			return Andreani_Package_Builder::should_force_bigger( true, self::OVERFLOW_TOGETHER, 0 );
+		if ( isset( $fixed[ $verdict['type'] ] ) ) {
+			return $strings[ $fixed[ $verdict['type'] ] ];
 		}
 
-		$groups  = self::preview_package_groups_from_draft( $draft, $quantity );
-		$boxes    = array_sum( array_column( $groups, 'count' ) );
-		$overflow = isset( $draft['overflow'] ) ? self::sanitize_overflow( $draft['overflow'] ) : self::OVERFLOW_INHERIT;
+		if ( '' === $verdict['type'] ) {
+			return '';
+		}
 
-		return Andreani_Package_Builder::should_force_bigger( false, $overflow, $boxes );
+		$text = sprintf( $strings[ 'weight' === $verdict['type'] ? 'why_weight' : 'why_max_side' ], self::format_measure( round( $verdict['value'], 1 ) ) );
+
+		return mb_strtolower( mb_substr( $text, 0, 1 ) ) . mb_substr( $text, 1 );
 	}
 
 	public static function preview_packages_from_draft( array $draft, $quantity ) {
@@ -359,12 +354,6 @@ class Andreani_Product_Bultos {
 		list( $base, $weight_kg, $apilado, $bultos ) = self::preview_inputs( $draft );
 
 		return Andreani_Package_Builder::draw_packages( $base, $weight_kg, $apilado, $bultos, $quantity, isset( $draft['main_ref'] ) ? (string) $draft['main_ref'] : '', self::draft_units_per_box( $draft ) );
-	}
-
-	private static function preview_package_groups_from_draft( array $draft, $quantity ) {
-		list( $base, $weight_kg, $apilado, $bultos ) = self::preview_inputs( $draft );
-
-		return Andreani_Package_Builder::draw_package_groups( $base, $weight_kg, $apilado, $bultos, $quantity, '', self::draft_units_per_box( $draft ) );
 	}
 
 	/**
@@ -493,48 +482,6 @@ class Andreani_Product_Bultos {
 		return $formatted;
 	}
 
-	public static function format_preview_weight( $weight_kg ) {
-		$weight_kg = (float) $weight_kg;
-
-		return $weight_kg < 1
-			? self::format_preview_number( $weight_kg * 1000 ) . ' g'
-			: self::format_preview_number( $weight_kg ) . ' kg';
-	}
-
-	public static function render_preview( array $rows ) {
-		$strings = self::get_ui_strings();
-
-		if ( empty( $rows ) ) {
-			return '<p class="andr-dispatch__message">' . esc_html( $strings['preview_empty'] ) . '</p>';
-		}
-
-		$html = '<table class="andr-dispatch__table"><thead><tr>';
-
-		foreach ( array( 'preview_col_units', 'preview_col_bultos', 'preview_col_volume', 'preview_col_weight', 'preview_col_aforado' ) as $key ) {
-			$html .= '<th scope="col">' . esc_html( $strings[ $key ] ) . '</th>';
-		}
-
-		$html .= '</tr></thead><tbody>';
-
-		foreach ( $rows as $row ) {
-			$html .= '<tr data-quantity="' . esc_attr( $row['quantity'] ) . '">'
-				. '<td data-col="units">' . esc_html( $row['quantity'] ) . '</td>'
-				. '<td data-col="bultos">' . esc_html( $row['bultos'] ) . '</td>'
-				. '<td data-col="volume">' . esc_html( self::format_preview_number( $row['volume_cm3'] ) . ' cm³' ) . '</td>'
-				. self::preview_weight_cell( 'real', $row['weight_kg'], 'real' === $row['charged'] )
-				. self::preview_weight_cell( 'aforado', $row['aforado_kg'], 'aforado' === $row['charged'] )
-				. '</tr>';
-		}
-
-		return $html . '</tbody></table>';
-	}
-
-	private static function preview_weight_cell( $column, $weight_kg, $charged ) {
-		return '<td data-col="' . esc_attr( $column ) . '"' . ( $charged ? ' class="andr-dispatch__cell--charged"' : '' ) . '>'
-			. esc_html( self::format_preview_weight( $weight_kg ) )
-			. '</td>';
-	}
-
 	/**
 	 * @return array<string,string>
 	 */
@@ -574,8 +521,6 @@ class Andreani_Product_Bultos {
 			'piece_ignored'            => __( 'Completá la caja %s para verla.', 'andreani-shipping' ),
 			/* translators: %s: números de caja, separados por coma */
 			'piece_ignored_many'       => __( 'Completá las cajas %s para verlas.', 'andreani-shipping' ),
-			'preview_unit_one'         => __( 'unidad', 'andreani-shipping' ),
-			'preview_unit_many'        => __( 'unidades', 'andreani-shipping' ),
 			'stack_up_to'             => __( 'Se apilan hasta', 'andreani-shipping' ),
 			'stack_adds_height'        => __( 'y cada una suma', 'andreani-shipping' ),
 			'stack_adds_height_unit'   => __( 'cm de alto', 'andreani-shipping' ),
@@ -593,15 +538,8 @@ class Andreani_Product_Bultos {
 			'label_width'              => __( 'Ancho', 'andreani-shipping' ),
 			'label_height'             => __( 'Alto', 'andreani-shipping' ),
 			'label_weight'             => __( 'Peso', 'andreani-shipping' ),
-			/* translators: %s: cantidad de unidades del pedido simulado, con su unidad */
-			'preview_qty'              => __( 'Pedido de', 'andreani-shipping' ),
 			'loader_preview'           => __( 'Armando la caja…', 'andreani-shipping' ),
 			'preview_empty'            => __( 'Cargá el peso y las tres medidas del producto para ver cómo viaja.', 'andreani-shipping' ),
-			'preview_col_units'        => __( 'Unidades', 'andreani-shipping' ),
-			'preview_col_bultos'       => __( 'Bultos', 'andreani-shipping' ),
-			'preview_col_volume'       => __( 'Volumen total', 'andreani-shipping' ),
-			'preview_col_weight'       => __( 'Peso real', 'andreani-shipping' ),
-			'preview_col_aforado'      => __( 'Peso aforado', 'andreani-shipping' ),
 			'pack_title'               => __( 'Paquetería · 1 etiqueta', 'andreani-shipping' ),
 			'pack_joined'              => __( 'Van juntas en un bulto', 'andreani-shipping' ),
 			/* translators: %s: suma de los lados del bulto en cm */
@@ -624,14 +562,7 @@ class Andreani_Product_Bultos {
 			/* translators: %s: cantidad de etiquetas */
 			'labels_many_big'          => __( '%s etiquetas · Bigger', 'andreani-shipping' ),
 			'pack_home_or_branch'      => __( 'Domicilio o sucursal', 'andreani-shipping' ),
-			'chip_boxes_one'           => __( '1 caja', 'andreani-shipping' ),
-			/* translators: %s: cantidad de cajas */
-			'chip_boxes_many'          => __( '%s cajas', 'andreani-shipping' ),
-			'chip_own_box'             => __( 'En su caja', 'andreani-shipping' ),
-			'chip_in_pack'             => __( 'En el paquete', 'andreani-shipping' ),
-			'chip_labels_one'          => __( '1 etiqueta', 'andreani-shipping' ),
 			/* translators: %s: cantidad de etiquetas */
-			'chip_labels_many'         => __( '%s etiquetas', 'andreani-shipping' ),
 			/* translators: %s: nombre del producto */
 			'cart_forced_multi'        => __( 'Bigger porque «%s» viene en varias cajas.', 'andreani-shipping' ),
 			/* translators: %s: nombre del producto */
@@ -668,8 +599,41 @@ class Andreani_Product_Bultos {
 			/* translators: 1: lado más largo en cm, 2: máximo de paquetería en cm */
 			'why_max_side'             => __( 'Un lado mide %1$s cm', 'andreani-shipping' ),
 			/* translators: 1: suma de los lados en cm, 2: máximo de paquetería en cm */
-			'why_sum_sides'            => __( 'Lados suman %1$s cm', 'andreani-shipping' ),
-			/* translators: %d: unidades que entran por caja */
+			'why_sum_sides'            => __( 'Sus lados suman %1$s cm', 'andreani-shipping' ),
+			'flow_change'              => __( 'Cambiar cómo viaja', 'andreani-shipping' ),
+			/* translators: 1: paso actual, 2: total de pasos. */
+			'flow_step'                => __( 'Paso %1$s de %2$s', 'andreani-shipping' ),
+			'flow_back'                => __( 'Atrás', 'andreani-shipping' ),
+			'flow_next'                => __( 'Siguiente', 'andreani-shipping' ),
+			'flow_cancel'              => __( 'Cancelar', 'andreani-shipping' ),
+			'flow_done'                => __( 'Listo', 'andreani-shipping' ),
+			'read_single'              => __( 'Viaja en una caja', 'andreani-shipping' ),
+			/* translators: %s: unidades por caja. */
+			'read_units'               => __( 'Entran hasta %s por caja', 'andreani-shipping' ),
+			/* translators: %s: unidades apiladas. */
+			'read_stack'               => __( 'Se apilan hasta %s en un paquete', 'andreani-shipping' ),
+			/* translators: %s: cantidad de cajas. */
+			'read_boxes'               => __( 'Viene en %s cajas', 'andreani-shipping' ),
+			'read_each_label'          => __( ', cada una con su etiqueta', 'andreani-shipping' ),
+			/* translators: %s: nombre del paquete guardado. */
+			'read_in'                  => __( 'en tu «%s»', 'andreani-shipping' ),
+			/* translators: 1: medidas, 2: unidad, 3: peso, 4: unidad. */
+			'read_measures'            => __( '%1$s %2$s, %3$s', 'andreani-shipping' ),
+			/* translators: %s: motivo. */
+			'read_bigger_now'          => __( 'Es Bigger y va solo a domicilio, porque %s.', 'andreani-shipping' ),
+			/* translators: 1: unidades, 2: motivo. */
+			'read_bigger_from'         => __( 'Desde %1$s unidades pasa a Bigger, porque %2$s.', 'andreani-shipping' ),
+			'read_why_boxes'           => __( 'lleva más de una etiqueta', 'andreani-shipping' ),
+			'read_why_label'           => __( 'cada caja lleva su etiqueta', 'andreani-shipping' ),
+			'read_pack'                => __( 'Va como Paquetería, a domicilio o sucursal.', 'andreani-shipping' ),
+			'read_why_size'            => __( 'el pedido supera el tamaño de Paquetería', 'andreani-shipping' ),
+			'read_missing'             => __( 'Faltan medidas o peso.', 'andreani-shipping' ),
+			'grid_one_box'             => __( '1 caja', 'andreani-shipping' ),
+			/* translators: %d: cantidad de cajas. */
+			'grid_boxes'               => __( '%d cajas', 'andreani-shipping' ),
+			/* translators: %d: cantidad de etiquetas. */
+			'grid_labels'              => __( '%d etiquetas', 'andreani-shipping' ),
+			'grid_label_unit'          => __( 'Etiqueta por unidad', 'andreani-shipping' ),
 			'grid_up_to'               => __( 'Hasta %d por caja', 'andreani-shipping' ),
 			'grid_one_per_box'         => __( '1 por caja', 'andreani-shipping' ),
 			/* translators: %d: unidades por pila */

@@ -53,7 +53,7 @@ class Andreani_Shipment_Exporter {
 
 		wp_send_json_success( array(
 			'csv'      => $csv,
-			'filename' => 'andreani-envios-' . gmdate( 'Y-m-d' ) . '.csv',
+			'filename' => 'andreani-envios-' . wp_date( 'Y-m-d' ) . '.csv',
 			'count'    => count( $order_ids ),
 		) );
 	}
@@ -62,6 +62,7 @@ class Andreani_Shipment_Exporter {
 		return array(
 			'client_type'     => isset( $_POST['client_type'] ) ? sanitize_text_field( wp_unslash( $_POST['client_type'] ) ) : '',
 			'andreani_status' => isset( $_POST['andreani_status'] ) ? sanitize_text_field( wp_unslash( $_POST['andreani_status'] ) ) : '',
+			'andreani_service' => isset( $_POST['andreani_service'] ) ? sanitize_text_field( wp_unslash( $_POST['andreani_service'] ) ) : '',
 			'search'          => isset( $_POST['search'] ) ? sanitize_text_field( wp_unslash( $_POST['search'] ) ) : '',
 			'date_from'       => isset( $_POST['andreani_date_from'] ) ? sanitize_text_field( wp_unslash( $_POST['andreani_date_from'] ) ) : '',
 			'date_to'         => isset( $_POST['andreani_date_to'] ) ? sanitize_text_field( wp_unslash( $_POST['andreani_date_to'] ) ) : '',
@@ -92,7 +93,7 @@ class Andreani_Shipment_Exporter {
 			}
 		}
 
-		$scope = Andreani_Shipments_List::build_filter_scope( $filters['client_type'], $filters['andreani_status'] );
+		$scope = Andreani_Shipments_List::build_filter_scope( $filters['client_type'], $filters['andreani_status'], $filters['andreani_service'] );
 		if ( ! empty( $scope ) ) {
 			$args['andreani_filter'] = $scope;
 		}
@@ -183,6 +184,10 @@ class Andreani_Shipment_Exporter {
 			'sucursal_origen' => array(
 				'label'   => __( 'Sucursal origen', 'andreani-shipping' ),
 				'extract' => function ( $order, $data ) {
+					$despacho = $order->get_meta( '_order_andreani_sucursal_despacho', true );
+					if ( is_array( $despacho ) && ! empty( $despacho['nombre'] ) ) {
+						return implode( ' · ', array_filter( array( $despacho['nombre'], $despacho['direccion'] ?? '' ) ) );
+					}
 					$nombre = (string) $order->get_meta( '_order_andreani_sucursal_origen_nombre', true );
 					if ( '' === $nombre ) {
 						return '';
@@ -238,7 +243,7 @@ class Andreani_Shipment_Exporter {
 			'delivery_mode' => array(
 				'label'   => __( 'Servicio', 'andreani-shipping' ),
 				'extract' => function ( $order, $data ) {
-					return ucfirst( (string) $data['delivery_mode'] );
+					return Andreani_Shipments_Filters::service_label( (string) $data['delivery_mode'] );
 				},
 			),
 			'contract_number' => array(
@@ -250,19 +255,14 @@ class Andreani_Shipment_Exporter {
 			'status' => array(
 				'label'   => __( 'Estado', 'andreani-shipping' ),
 				'extract' => function ( $order, $data ) {
-					$type_info        = Andreani_Client_Type::from_id( $data['client_type'] );
-					$has_payment_step = $type_info ? $type_info->has_payment_step() : false;
-					$config           = Andreani_Shipments_List::get_shipping_status_config(
-						$data['shipping_status'],
-						$has_payment_step
-					);
-					return (string) $config['label'];
+					$data['last_error'] = $order->get_meta( '_andreani_last_error', true );
+					return Andreani_Shipment_Status::label( Andreani_Shipment_Status::for_item( $data ) );
 				},
 			),
 			'payment_status' => array(
 				'label'   => __( 'Pago', 'andreani-shipping' ),
 				'extract' => function ( $order, $data ) {
-					if ( empty( $data['is_pyme'] ) || empty( $data['payment_status'] ) ) {
+					if ( empty( $data['created'] ) || empty( $data['is_pyme'] ) || empty( $data['payment_status'] ) ) {
 						return '';
 					}
 					$config = Andreani_Shipments_List::get_payment_status_config( $data['payment_status'] );

@@ -37,6 +37,10 @@
 	padding: var(--andr-sp-5);
 }
 
+.andr-news + .andr-news {
+	margin-top: var(--andr-sp-6);
+}
+
 .andr-news__version {
 	margin: 0 0 var(--andr-sp-3);
 	font-size: var(--andr-text-lg);

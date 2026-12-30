@@ -220,6 +220,12 @@
 
 				return currentMode() === MODE_MULTIBULTO && packageMode() !== 'juego' ? Preview.incompleteText( bultos() ) : '';
 			},
+			quantity: function () {
+				return flow ? flow.quantity() : 1;
+			},
+			onRead: function ( found ) {
+				flow.info( found );
+			},
 			onResult: function ( bigger ) {
 				Preview.applyBadge( $status, { missing: false, reason: bigger }, {
 					ok: i18n.box_status_ok,
@@ -232,6 +238,7 @@
 				var apilado = mode === MODE_APILADO ? apiladoConfig() : null;
 
 				return {
+					product_id: $('#post_ID').val(),
 					weight: num('input[name="_weight"]'),
 					length: num('input[name="_length"]'),
 					width: num('input[name="_width"]'),
@@ -250,6 +257,74 @@
 				};
 			}
 		});
+
+		var before = null;
+		var flow = Preview.createFlow({
+			root: $('#andreani-despacho-flow').get(0),
+			units: { dimension: $main.attr('data-dim-unit'), weight: $main.attr('data-weight-unit') },
+			onStep: function () {
+				if ( ! $body.prop('hidden') ) {
+					preview.refresh();
+				}
+			},
+			onEdit: function () {
+				before = {
+					mode: $modeInput.val(),
+					units: $units.val(),
+					overflow: overflowValue(),
+					box: picker.value(),
+					ref: $('input[name="andreani_main_box_ref"]').val(),
+					rows: $list.children().clone(),
+					stack: $('#andreani-despacho-panel-apilado input').map(function () { return this.value; }).get()
+				};
+			},
+			onFinish: function () {
+				return ! showInvalid();
+			},
+			onInvalid: function () {
+				$('.shipping_options a').trigger('click');
+				if ( $body.prop('hidden') ) {
+					setOpen( true, false );
+				}
+			},
+			onCancel: function () {
+				if ( ! before ) {
+					return;
+				}
+
+				$modeInput.val( before.mode );
+				$units.val( before.units );
+				$section.find( OVERFLOW_INPUTS ).val( before.overflow );
+				$('input[name="andreani_main_box_ref"]').val( before.ref );
+				$list.empty().append( before.rows.clone() );
+				$('#andreani-despacho-panel-apilado input').each(function ( i ) { this.value = before.stack[ i ]; });
+				$apiladoInvalid.hide();
+				picker.set( before.box );
+				syncMode();
+			}
+		});
+
+		function describe() {
+			var mode = currentMode();
+			var eff = effective();
+			var pkg = picker.effective();
+			var apilado = apiladoConfig();
+			var boxes = [ { length: eff.length, width: eff.width, height: eff.height, weight: eff.weight } ];
+
+			if ( mode === MODE_MULTIBULTO ) {
+				boxes = boxes.concat( eff.bultos.map(function ( b ) {
+					return { length: b.depth, width: b.width, height: b.height, weight: b.weight };
+				}) );
+			}
+
+			flow.render({
+				mode: mode,
+				missing: ! ( eff.weight > 0 && eff.length > 0 && eff.width > 0 && eff.height > 0 ),
+				units: mode === MODE_APILADO ? ( apilado ? apilado.maxUnits : 0 ) : unitsValue(),
+				packageName: pkg && pkg.name ? pkg.name : '',
+				boxes: boxes
+			});
+		}
 
 		function updateMain() {
 			var eff = effective();
@@ -327,6 +402,7 @@
 			});
 
 				Preview.syncCapacity( $section, capacityState() );
+				describe();
 
 				if ( ! $body.prop('hidden') ) {
 					preview.refresh();
@@ -494,6 +570,35 @@
 			renderDiscard( false );
 		});
 
+		function showInvalid() {
+			if ( apiladoIsInvalid() ) {
+				flow.edit( 2, false );
+				$apiladoInvalid.show();
+				$('#andreani-apilado-max-units').trigger('focus');
+				return true;
+			}
+
+			if ( ! multibultoIsInvalid() ) {
+				return false;
+			}
+
+			flow.edit( 2, false );
+
+			if ( partialRows().length ) {
+				var $partial = partialRows();
+
+				$partial.find('.andreani-bulto-incomplete').show();
+				$partial.first().find('input[type="number"]').filter(function () {
+					return ! ( parseFloat( $(this).val() ) > 0 );
+				}).first().trigger('focus');
+			} else {
+				$bultosInvalid.show();
+				$list.find('.andreani-bulto-row').first().find('input').first().trigger('focus');
+			}
+
+			return true;
+		}
+
 		$('form#post').on('submit', function ( event ) {
 			var apiladoInvalid = apiladoIsInvalid();
 			var multibultoInvalid = multibultoIsInvalid();
@@ -511,6 +616,7 @@
 					setOpen( true, false );
 				}
 
+				flow.edit( 2, false );
 				renderDiscard( true );
 				$('#andreani-despacho-discard-go').get(0).scrollIntoView({ block: 'nearest' });
 				releaseButtons();
@@ -523,25 +629,16 @@
 				setOpen( true, false );
 			}
 
-			if ( apiladoInvalid ) {
-				$apiladoInvalid.show();
-				$('#andreani-apilado-max-units').trigger('focus');
-			} else if ( partialRows().length ) {
-				var $partial = partialRows();
-
-				$partial.find('.andreani-bulto-incomplete').show();
-				$partial.first().find('input[type="number"]').filter(function () {
-					return ! ( parseFloat( $(this).val() ) > 0 );
-				}).first().trigger('focus');
-			} else {
-				$bultosInvalid.show();
-				$list.find('.andreani-bulto-row').first().find('input').first().trigger('focus');
-			}
-
+			showInvalid();
 			releaseButtons();
 		});
 
+		flow.read();
 		syncMode();
+
+		if ( ! ( effective().weight > 0 && effective().length > 0 && effective().width > 0 && effective().height > 0 ) ) {
+			flow.edit( 2, false );
+		}
 	});
 
 })(jQuery);

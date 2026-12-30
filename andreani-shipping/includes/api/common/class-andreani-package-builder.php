@@ -659,6 +659,64 @@ class Andreani_Package_Builder {
 		return self::decision_for_package( $package )['force_bigger'];
 	}
 
+	const CART_MAX_UNITS = 99;
+
+	/**
+	 * La regla de la API (RatesUtils.CalculateDimensionsPackage) sobre lo que se le manda al cotizar:
+	 * peso total, volumen total (3·∛V > 300 cm) y lado mayor.
+	 *
+	 * @param array $package Paquete de WooCommerce.
+	 * @return array{bigger:bool,type:string,value:float} type: labels, boxes, weight, side, size o vacío.
+	 */
+	public static function api_verdict( array $package ) {
+		$decision = self::decision_for_package( $package );
+		if ( $decision['force_bigger'] ) {
+			return array( 'bigger' => true, 'type' => 'multibulto' === $decision['reason'] ? 'boxes' : 'labels', 'value' => 0.0 );
+		}
+
+		$grams  = 0.0;
+		$volume = 0.0;
+		$side   = 0.0;
+		foreach ( Andreani_Api_Response::prepare_products_for_cotizacion( $package ) as $line ) {
+			$box     = $line['dimensions'];
+			$grams  += self::floor_weight_grams( $box['grams'] * $line['quantity'] );
+			$volume += $box['width'] * $box['height'] * $box['depth'] * $line['quantity'];
+			$side    = max( $side, $box['width'], $box['height'], $box['depth'] );
+		}
+
+		if ( $grams / 1000 > Andreani_Api_Config::BIGGER_WEIGHT_KG ) {
+			return array( 'bigger' => true, 'type' => 'weight', 'value' => $grams / 1000 );
+		}
+		if ( $side > Andreani_Api_Config::BIGGER_MAX_SIDE_CM ) {
+			return array( 'bigger' => true, 'type' => 'side', 'value' => $side );
+		}
+		if ( 3 * pow( $volume, 1 / 3 ) > Andreani_Api_Config::BIGGER_SUM_SIDES_CM + 0.000001 ) {
+			return array( 'bigger' => true, 'type' => 'size', 'value' => 0.0 );
+		}
+
+		return array( 'bigger' => false, 'type' => '', 'value' => 0.0 );
+	}
+
+	/**
+	 * Menor cantidad de este producto, hasta el máximo del carrito, con la que el pedido es Bigger.
+	 *
+	 * @return array{from:int,type:string,value:float} from 0 si no pasa o faltan datos.
+	 */
+	public static function bigger_threshold( $product ) {
+		$measures = self::unit_measures( $product );
+
+		if ( min( $measures['width'], $measures['height'], $measures['depth'], $measures['weight_kg'] ) > 0 ) {
+			for ( $units = 1; $units <= self::CART_MAX_UNITS; $units++ ) {
+				$verdict = self::api_verdict( array( 'contents' => array( array( 'data' => $product, 'quantity' => $units ) ) ) );
+				if ( $verdict['bigger'] ) {
+					return array( 'from' => $units, 'type' => $verdict['type'], 'value' => $verdict['value'] );
+				}
+			}
+		}
+
+		return array( 'from' => 0, 'type' => '', 'value' => 0.0 );
+	}
+
 	/**
 	 * @param array $package Paquete de WooCommerce.
 	 * @return array Resultado de cart_decision, con las líneas por clave del carrito.
@@ -1040,69 +1098,4 @@ class Andreani_Package_Builder {
 		);
 	}
 
-	public static function preview( array $base, $weight_kg, array $config, array $adicionales, array $quantities, $units_per_box = 1 ) {
-		foreach ( array( 'width', 'height', 'depth' ) as $side ) {
-			if ( ! isset( $base[ $side ] ) || (float) $base[ $side ] <= 0 ) {
-				return array();
-			}
-		}
-
-		$apila = empty( $adicionales ) && Andreani_Product_Apilado::is_valid( $config );
-		$rows  = array();
-
-		foreach ( $quantities as $quantity ) {
-			$quantity = (int) $quantity;
-
-			if ( $quantity <= 0 ) {
-				continue;
-			}
-
-			$bultos     = 0;
-			$volume_cm3 = 0.0;
-			$total_kg   = 0.0;
-
-			if ( ! $apila && empty( $adicionales ) && (int) $units_per_box > 1 ) {
-				foreach ( self::pack_units( $quantity, $units_per_box ) as $box ) {
-					$bultos     += $box['count'];
-					$volume_cm3 += $base['width'] * $base['height'] * $base['depth'] * $box['count'];
-					$total_kg   += self::floor_weight_kg( $weight_kg * $box['units'] ) * $box['count'];
-				}
-			} else {
-				foreach ( self::apply_min_weight( self::stack( $base, $weight_kg, $apila ? $config : array(), $quantity ), $apila ) as $bulto ) {
-					$count = $apila ? 1 : (int) $bulto['units'];
-
-					$bultos     += $count;
-					$volume_cm3 += $bulto['width'] * $bulto['height'] * $bulto['depth'] * $count;
-					$total_kg   += $bulto['weight_kg'] * $count;
-				}
-			}
-
-			foreach ( $adicionales as $pieza ) {
-				$width  = isset( $pieza['width'] ) ? (float) $pieza['width'] : 0.0;
-				$height = isset( $pieza['height'] ) ? (float) $pieza['height'] : 0.0;
-				$depth  = isset( $pieza['depth'] ) ? (float) $pieza['depth'] : 0.0;
-
-				if ( $width <= 0 || $height <= 0 || $depth <= 0 ) {
-					continue;
-				}
-
-				$bultos     += $quantity;
-				$volume_cm3 += $width * $height * $depth * $quantity;
-				$total_kg   += self::floor_weight_grams( isset( $pieza['weight'] ) ? $pieza['weight'] : 0 ) / 1000 * $quantity;
-			}
-
-			$aforado_kg = $volume_cm3 * Andreani_Api_Config::AFORO_KG_M3 / 1000000;
-
-			$rows[] = array(
-				'quantity'   => $quantity,
-				'bultos'     => $bultos,
-				'volume_cm3' => $volume_cm3,
-				'weight_kg'  => $total_kg,
-				'aforado_kg' => $aforado_kg,
-				'charged'    => $aforado_kg > $total_kg ? 'aforado' : 'real',
-			);
-		}
-
-		return $rows;
-	}
 }

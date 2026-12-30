@@ -147,6 +147,7 @@
 
 		$(document).on('keydown.andrPkgModal', function (e) {
 			if (e.key === 'Escape' && modal && !modal.prop('hidden')) {
+				e.preventDefault();
 				closeModal();
 			}
 		});

@@ -175,9 +175,10 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 	 * @param string      $codigo_postal Código postal de la tienda.
 	 * @param string|null $lat           Latitud opcional para afinar la cercanía.
 	 * @param string|null $lng           Longitud opcional para afinar la cercanía.
+	 * @param bool        $bigger        Solo sucursales que admiten envíos Bigger.
 	 * @return array|WP_Error { options, details } o WP_Error.
 	 */
-	public function get_sucursales_origen( $codigo_postal = '', $lat = null, $lng = null ) {
+	public function get_sucursales_origen( $codigo_postal = '', $lat = null, $lng = null, $bigger = false ) {
 		if ( empty( $codigo_postal ) ) {
 			return new WP_Error( 'invalid_postal_code', 'Debe proporcionar un Código Postal para obtener las sucursales de origen.' );
 		}
@@ -199,6 +200,9 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 		if ( null !== $lng && '' !== $lng ) {
 			$query['lng'] = $lng;
 		}
+		if ( $bigger ) {
+			$query['isBigger'] = 'true';
+		}
 
 		$url      = add_query_arg( $query, $this->api_endpoints['sucursales_origen'] );
 		$response = Andreani_Utils::make_request( 'GET', $url, null, $headers, 0, 15 );
@@ -213,7 +217,7 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 	 * @param string $codigo_postal Código postal de la tienda.
 	 * @return array|WP_Error { codigo, descripcion, direccion, ... } o WP_Error.
 	 */
-	public function get_origen_predeterminado( $codigo_postal = '' ) {
+	public function get_origen_predeterminado( $codigo_postal = '', $bigger = false ) {
 		if ( empty( $codigo_postal ) ) {
 			return new WP_Error( 'invalid_postal_code', 'Debe proporcionar un Código Postal para obtener la sucursal de origen predeterminada.' );
 		}
@@ -225,7 +229,12 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 			'X-Auth-Token' => $this->get_access_token(),
 		);
 
-		$url      = add_query_arg( 'postalCode', $codigo_postal, $this->api_endpoints['origen_default'] );
+		$query = array( 'postalCode' => $codigo_postal );
+		if ( $bigger ) {
+			$query['isBigger'] = 'true';
+		}
+
+		$url      = add_query_arg( $query, $this->api_endpoints['origen_default'] );
 		$response = Andreani_Utils::make_request( 'GET', $url, null, $headers, 0, 15 );
 		$response = Andreani_Api_Response::decode( $response );
 
@@ -715,6 +724,7 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 			'codigoPostal'   => (string) $cp,
 			'remitente'        => (string) $origen['remitente_nombre'],
 			'sucursalAsignada' => $fijada ? (string) $origen['sucursal_codigo'] : '',
+			'sucursalAsignadaBigger' => Andreani_Origen::MODO_FIJADA === $origen['modo_bigger'] ? (string) $origen['sucursal_bigger_codigo'] : '',
 		);
 
 		$response = Andreani_Utils::make_request( 'PATCH', $this->api_endpoints['settings_origen'], $body, $headers, 0, 15 );
@@ -833,7 +843,8 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 			$order->update_meta_data( '_order_andreani_contract_number', sanitize_text_field( $contract->get_number() ) );
 		}
 
-		$this->save_origin_meta( $order );
+		$this->save_origin_meta( $order, Andreani_Contract::is_bigger_mode( $delivery_mode ) );
+		$this->save_dispatch_branch_meta( $order, $response );
 
 		$order->save();
 
@@ -848,9 +859,10 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 	 * una re-alta con otra configuración tiene que reflejar la sucursal nueva.
 	 *
 	 * @param WC_Order $order
+	 * @param bool     $bigger
 	 */
-	protected function save_origin_meta( $order ) {
-		$pin = class_exists( 'Andreani_Origen' ) ? Andreani_Origen::get_pin() : '';
+	protected function save_origin_meta( $order, $bigger = false ) {
+		$pin = class_exists( 'Andreani_Origen' ) ? Andreani_Origen::get_pin( $bigger ) : '';
 
 		if ( '' === $pin ) {
 			$order->update_meta_data( '_order_andreani_sucursal_origen_codigo', '' );
@@ -863,11 +875,36 @@ abstract class Andreani_Base_Api implements Andreani_API_Interface {
 		}
 
 		$origen = Andreani_Origen::get();
-		$nombre = '' !== (string) $origen['sucursal_nombre'] ? (string) $origen['sucursal_nombre'] : $pin;
+		$prefijo = 'sucursal' . ( $bigger ? Andreani_Origen::BIGGER : '' );
+		$nombre  = '' !== (string) $origen[ $prefijo . '_nombre' ] ? (string) $origen[ $prefijo . '_nombre' ] : $pin;
 
 		$order->update_meta_data( '_order_andreani_sucursal_origen_codigo', sanitize_text_field( $pin ) );
 		$order->update_meta_data( '_order_andreani_sucursal_origen_nombre', sanitize_text_field( $nombre ) );
-		$order->update_meta_data( '_order_andreani_sucursal_origen_direccion', sanitize_text_field( (string) $origen['sucursal_direccion'] ) );
+		$order->update_meta_data( '_order_andreani_sucursal_origen_direccion', sanitize_text_field( (string) $origen[ $prefijo . '_direccion' ] ) );
+	}
+
+	/**
+	 * Sucursal donde Andreani espera el despacho, según la respuesta del alta.
+	 *
+	 * @param WC_Order $order
+	 * @param array    $response
+	 */
+	protected function save_dispatch_branch_meta( $order, $response ) {
+		$sucursal = isset( $response['response']['sucursalOrigen'] ) ? $response['response']['sucursalOrigen'] : null;
+
+		if ( ! is_array( $sucursal ) || empty( $sucursal['nombre'] ) || ! is_scalar( $sucursal['nombre'] ) ) {
+			$order->delete_meta_data( '_order_andreani_sucursal_despacho' );
+			return;
+		}
+
+		$datos = array();
+		foreach ( array( 'codigo', 'nombre', 'direccion' ) as $campo ) {
+			$datos[ $campo ] = isset( $sucursal[ $campo ] ) && is_scalar( $sucursal[ $campo ] )
+				? sanitize_text_field( (string) $sucursal[ $campo ] )
+				: '';
+		}
+
+		$order->update_meta_data( '_order_andreani_sucursal_despacho', $datos );
 	}
 
 	protected static function validate_recipient( array $recipient ) {

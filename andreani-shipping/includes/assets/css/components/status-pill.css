@@ -66,16 +66,6 @@
 	color: var(--andr-color-warning-strong);
 }
 
-.andr-status--packaged {
-	background: var(--andr-color-info-subtle);
-	color: var(--andr-color-info-strong);
-}
-
-.andr-status--pending-entry {
-	background: var(--andr-color-info-subtle);
-	color: var(--andr-color-info-strong);
-}
-
 .andr-status--ready {
 	background: var(--andr-color-success-subtle);
 	color: var(--andr-color-success-strong);

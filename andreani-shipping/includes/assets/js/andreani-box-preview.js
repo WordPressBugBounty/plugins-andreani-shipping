@@ -1025,6 +1025,10 @@
 				: { box: null, html: '' };
 		}
 
+		if (pk.length && pk.every(function (p) { return p.assigned && p.assigned.name; })) {
+			return { box: null, html: '' };
+		}
+
 		var box = options.storeBox || null;
 
 		if (!box && options.forceBigger) {
@@ -1084,6 +1088,10 @@
 	}
 
 	function reasonText(reason) {
+		if (reason.type === 'server') {
+			return reason.text;
+		}
+
 		var key = { weight: 'why_weight', max_side: 'why_max_side', sum_sides: 'why_sum_sides', size_side: 'size_side', size_sum: 'size_sum' }[reason.type];
 
 		return key ? fill(cfg.i18n[key], fmt(reason.value, 1)) : '';
@@ -1179,8 +1187,6 @@
 		return { missing: missing, reason: missing ? null : (why(productPackages(p)) || (p.mode === 'multibulto' && cfg.overflowSupported ? { type: 'multibox', count: 1 + completeBultos(p.bultos).length } : null)) };
 	}
 
-	var PREVIEW_MAX = 14;
-	var bigger = false;
 
 	var KIND_MODE = { box: 'single', stack: 'apilado', multi: 'multibulto' };
 
@@ -1191,6 +1197,13 @@
 			on: on,
 			stored: on ? 'separate' : 'inherit'
 		};
+	}
+
+	function paintNoBigger($root) {
+		var $ask = $root.find('[data-andr="overflow"]').first();
+		var affected = $ask.attr('data-wants-bigger') === '1' || $ask.attr('data-bigger-now') === '1';
+
+		$root.find('[data-andr="no-bigger"]').prop('hidden', !(affected && $ask.attr('data-no-bigger') === '1'));
 	}
 
 	function syncCapacity($root, state) {
@@ -1226,7 +1239,8 @@
 		$root.find('[data-andr="overflow"] .andr-opt__input').each(function () {
 			this.checked = (this.value === 'separate') === view.on;
 		});
-		$root.find('[data-andr="no-bigger"]').prop('hidden', !((wantsBigger || bigger) && $ask.attr('data-no-bigger') === '1'));
+		$ask.attr('data-wants-bigger', wantsBigger ? '1' : '0');
+		paintNoBigger($root);
 	}
 
 	function bindCapacity() {
@@ -1262,7 +1276,6 @@
 	function applyBadge($badge, evaluation, labels) {
 		var state = evaluation.missing ? 'missing' : (evaluation.reason ? 'bigger' : 'ok');
 		var modifier = { missing: 'warning', bigger: 'info', ok: 'success' }[state];
-		bigger = state === 'bigger';
 		var texts = labels || { missing: cfg.i18n.status_missing, bigger: cfg.i18n.status_bigger, ok: cfg.i18n.status_ok };
 		var label = texts[state];
 		var $text = $badge.find('[data-andr="badge-text"]');
@@ -1589,18 +1602,20 @@
 			: { type: 'overflow' };
 	}
 
-	function paint(options) {
-		var pk = (options.packages || []).map(drawPackage);
+	// Si el servidor ya decidió con la regla de la API, el dibujo no decide por su cuenta.
+	function biggerOf(pk, options) {
+		var verdict = options.verdict;
 
-		if (options.list) {
-			showBoxList(options.svg, null);
-		}
+		if (verdict) {
+			if (verdict.bigger) {
+				var text = verdict.reason.charAt(0).toUpperCase() + verdict.reason.slice(1);
 
-		if (!pk.length) {
-			render(options.svg, []);
-			options.result.className = resultClasses('empty');
-			options.result.textContent = options.emptyText || cfg.i18n.preview_empty || '';
-			return false;
+				return { reason: { type: 'server', text: text }, pack: null };
+			}
+
+			var fits = packed(pk);
+
+			return { reason: null, pack: fits.info && !fits.info.ok ? { boxes: separate(sample(pk), 'kraft'), info: null } : fits };
 		}
 
 		var reason = options.forceBigger ? (why(pk, true) || forcedReason(pk, options)) : why(pk);
@@ -1610,6 +1625,27 @@
 			pack = packed(pk);
 			reason = pack.info && !pack.info.ok ? sizeReason(pack.info) : null;
 		}
+
+		return { reason: reason, pack: pack };
+	}
+
+	function paint(options) {
+		var pk = (options.packages || []).map(drawPackage);
+
+		if (options.list) {
+			showBoxList(options.svg, null);
+		}
+
+		if (!pk.length) {
+			render(options.svg, EXAMPLE[options.example] ? ART[EXAMPLE[options.example]]() : []);
+			options.result.className = resultClasses('empty');
+			options.result.textContent = options.emptyText || cfg.i18n.preview_empty || '';
+			return false;
+		}
+
+		var found = biggerOf(pk, options);
+		var reason = found.reason;
+		var pack = found.pack;
 
 		if (reason) {
 			biggerResult(pk, reason, options.mode, options.svg, options.result, options.cart, options.mixed, options.list, options.forceNote, pack);
@@ -1626,12 +1662,219 @@
 		return !!reason;
 	}
 
+	/**
+	 * Lectura y pasos de "cómo viaja", compartidos por Mis productos y la pestaña Envío.
+	 * Solo muestra u oculta los bloques del formulario: los campos siguen en el DOM y viajan igual.
+	 */
+	function createFlow(options) {
+		var $ = window.jQuery;
+		var $root = $(options.root);
+		var step = 1;
+		var state = null;
+		var info = null;
+
+		function t(key) {
+			return cfg.i18n[key] || '';
+		}
+
+		function weight(value) {
+			return options.units.weight === 'g' && value >= 1000 ? weightText(value / 1000) : value + ' ' + options.units.weight;
+		}
+
+		function measures(box) {
+			return fill(t('read_measures'), [box.length, box.width, box.height].join('×'), options.units.dimension, weight(box.weight));
+		}
+
+		function sentences() {
+			if (!state || state.missing) {
+				return [t('read_missing')];
+			}
+
+			var how;
+
+			if (state.mode === 'multibulto') {
+				how = fill(t('read_boxes'), state.boxes.length);
+			} else if (state.mode === 'apilado') {
+				how = fill(t('read_stack'), state.units);
+			} else {
+				how = state.units > 1 ? fill(t('read_units'), state.units) : t('read_single');
+			}
+
+			if (state.packageName) {
+				how += ' ' + fill(t('read_in'), state.packageName);
+			}
+
+			if (state.mode === 'multibulto' && cfg.overflowSupported) {
+				how += t('read_each_label');
+			}
+
+			var lines = [how + ': ' + state.boxes.map(measures).join('; ') + '.'];
+
+			if (info) {
+				if (!info.from) {
+					lines.push(t('read_pack'));
+				} else if (info.from === 1) {
+					lines.push(fill(t('read_bigger_now'), info.reason));
+				} else {
+					lines.push(fill(t('read_bigger_from'), info.from, info.reason));
+				}
+			}
+
+			return lines;
+		}
+
+		function asks(n) {
+			if (n !== 3) {
+				return true;
+			}
+
+			return $root.find('[data-andr="capacity-overflow-wrap"]').prop('hidden') === false;
+		}
+
+		function steps() {
+			return [1, 2, 3].filter(asks);
+		}
+
+		function paintNav() {
+			var all = steps();
+			var index = all.indexOf(step);
+			var last = index === all.length - 1;
+
+			$root.find('[data-flow-progress]').text(fill(t('flow_step'), index + 1, all.length));
+			$root.find('[data-flow-back]').prop('hidden', index <= 0);
+			$root.find('[data-flow-next]').prop('hidden', last);
+			$root.find('[data-flow-finish]').prop('hidden', !last);
+		}
+
+		function valid(n) {
+			var field = $root.find('[data-flow-step="' + n + '"]').find('input, select').filter(function () {
+				return this.offsetParent !== null && !this.checkValidity();
+			}).get(0);
+
+			if (field) {
+				field.reportValidity();
+			}
+
+			return !field;
+		}
+
+		function show(n, focus) {
+			if (!$root.hasClass('is-editing') && options.onEdit) {
+				options.onEdit();
+			}
+			step = n;
+			$root.removeClass('is-reading').addClass('is-editing');
+			$root.find('[data-flow-step]').each(function () {
+				$(this).toggleClass('is-current', parseInt($(this).attr('data-flow-step'), 10) === n);
+			});
+			paintNav();
+			stepChanged();
+
+			if (focus !== false) {
+				$root.find('[data-flow-step="' + n + '"] .andr-ask__q:visible').first().attr('tabindex', '-1').trigger('focus');
+			}
+		}
+
+		function stepChanged() {
+			if (options.onStep) {
+				options.onStep();
+			}
+		}
+
+		function read() {
+			step = 1;
+			$root.removeClass('is-editing').addClass('is-reading');
+			stepChanged();
+		}
+
+		function move(delta) {
+			var all = steps();
+
+			if (delta > 0 && !valid(step)) {
+				return;
+			}
+
+			show(all[Math.max(0, Math.min(all.length - 1, all.indexOf(step) + delta))]);
+		}
+
+		function cancel() {
+			read();
+			options.onCancel();
+			$root.find('[data-flow-change]').trigger('focus');
+		}
+
+		$root.on('click', '[data-flow-change]', function () {
+			show(1);
+		});
+		$root.on('click', '[data-flow-finish]', function () {
+			if (!options.onFinish || !valid(step) || options.onFinish() === false) {
+				return;
+			}
+			read();
+			$root.find('[data-flow-change]').trigger('focus');
+		});
+		// El navegador no puede avisar un valor inválido de un campo oculto: hay que mostrar su paso.
+		$root.get(0).addEventListener('invalid', function (e) {
+			var n = parseInt($(e.target).closest('[data-flow-step]').attr('data-flow-step'), 10);
+
+			if (!n) {
+				return;
+			}
+			if ($root.hasClass('is-reading') || n !== step) {
+				show(n, false);
+			}
+			// El paso puede ser el correcto y estar oculto igual: otra pestaña o el bloque plegado.
+			if (options.onInvalid) {
+				options.onInvalid();
+			}
+		}, true);
+		$root.on('click', '[data-flow-next]', function () { move(1); });
+		$root.on('click', '[data-flow-back]', function () { move(-1); });
+		$root.on('click', '[data-flow-cancel]', cancel);
+		$root.on('keydown', function (e) {
+			if (e.key === 'Escape' && $root.hasClass('is-editing')) {
+				e.preventDefault();
+				e.stopPropagation();
+				cancel();
+			}
+		});
+
+		function paintText() {
+			var $text = $root.find('[data-flow-text]').empty();
+
+			sentences().forEach(function (line) {
+				$text.append($('<p>').text(line));
+			});
+		}
+
+		return {
+			read: read,
+			edit: show,
+			quantity: function () {
+				return step === 3 && $root.hasClass('is-editing') && state ? state.units + 1 : 1;
+			},
+			render: function (next) {
+				state = next;
+				paintText();
+				if ($root.hasClass('is-editing')) {
+					paintNav();
+				}
+			},
+			info: function (next) {
+				info = next;
+				$root.find('[data-andr="overflow"]').attr('data-bigger-now', next && next.from === 1 ? '1' : '0');
+				paintNoBigger($root);
+				paintText();
+				if ($root.hasClass('is-editing')) {
+					paintNav();
+				}
+			}
+		};
+	}
+
 	function createPreview(options) {
 		var $ = window.jQuery;
 		var $root = $(options.root);
-		var $qtyInput = $root.find('[data-andr="qty-input"]');
-		var $qtyUnit = $root.find('[data-andr="qty-unit"]');
-		var $detail = $root.find('[data-andr="detail"]');
 		var svg = $root.find('[data-andr="stage"]').get(0);
 		var result = $root.find('[data-andr="result"]').get(0);
 		var $result = $(result);
@@ -1639,38 +1882,27 @@
 		var request = 0;
 		var cache = {};
 		var cached = 0;
-		var qtyTimer = null;
-		var current = parseInt($qtyInput.val(), 10) || 1;
-
-		function quantity() {
-			return current;
-		}
-
-		function validQuantity(value) {
-			return value >= 1 && value <= 99;
-		}
-
-		function applyQuantity(q) {
-			current = q;
-			$qtyUnit.text(q === 1 ? cfg.i18n.preview_unit_one : cfg.i18n.preview_unit_many);
-			refresh();
-		}
-
 		function showEmpty() {
 			request++;
 			clearTimeout(timer);
 			AndreaniLoader.hide($result);
-			paint({ svg: svg, result: result, packages: [] });
-			$detail.html('<p class="andr-dispatch__message">' + escapeHtml(cfg.i18n.preview_empty || '') + '</p>');
+			paint({ svg: svg, result: result, packages: [], example: options.getDraft().dispatch_mode });
+			if (options.onRead) {
+				options.onRead(null);
+			}
+		}
+
+		function quantity() {
+			return options.quantity ? options.quantity() : 1;
 		}
 
 		function show(entry) {
 			var q = quantity();
 			var packages = entry.byQuantity[q] || [];
 
-			var bigger = paint({ svg: svg, result: result, packages: packages, quantity: q, mode: entry.mode, forceBigger: !!entry.force[q], forceReason: entry.mode === 'multibulto' ? 'multibulto' : 'separate', advice: true });
+			var bigger = paint({ svg: svg, result: result, packages: packages, quantity: q, mode: entry.mode, verdict: entry.verdict[q], forceReason: entry.mode === 'multibulto' ? 'multibulto' : 'separate', advice: entry.advice });
 
-			if (packages.length && options.onResult) {
+			if (q === 1 && packages.length && options.onResult) {
 				options.onResult(bigger);
 			}
 
@@ -1680,7 +1912,9 @@
 				result.insertAdjacentHTML('beforeend', '<span class="andr-dispatch__note">' + escapeHtml(hint) + '</span>');
 			}
 
-			$detail.html(entry.html);
+			if (options.onRead) {
+				options.onRead(entry.bigger);
+			}
 		}
 
 		function refresh() {
@@ -1691,8 +1925,10 @@
 			if (blocked) {
 				request++;
 				AndreaniLoader.hide($result);
-				paint({ svg: svg, result: result, packages: [], emptyText: blocked });
-				$detail.empty();
+				paint({ svg: svg, result: result, packages: [], emptyText: blocked, example: options.getDraft().dispatch_mode });
+				if (options.onRead) {
+					options.onRead(null);
+				}
 				return;
 			}
 
@@ -1704,9 +1940,7 @@
 			}
 
 			var key = JSON.stringify(draft);
-			var q = quantity();
-
-			if (cache[key] && cache[key].byQuantity[q]) {
+			if (cache[key] && cache[key].byQuantity[quantity()]) {
 				request++;
 				AndreaniLoader.hide($result);
 				show(cache[key]);
@@ -1721,8 +1955,7 @@
 				$.post(options.ajaxUrl, $.extend({
 					action: 'andreani_preview_bultos',
 					nonce: options.nonce,
-					quantity: q,
-					max_quantity: cache[key] ? 0 : PREVIEW_MAX
+					quantity: quantity(),
 				}, draft)).done(function (res) {
 					if (id !== request) {
 						return;
@@ -1744,13 +1977,13 @@
 								cached = 0;
 							}
 
-							cache[key] = { byQuantity: {}, force: {}, html: res.data.html, mode: draft.dispatch_mode };
+							cache[key] = { byQuantity: {}, verdict: {}, mode: draft.dispatch_mode, advice: !draft.box_ref };
 							cached++;
 						}
 
-						$.extend(cache[key].byQuantity, res.data.packages_by_quantity || {});
-							$.extend(cache[key].force, res.data.force_bigger || {});
-						cache[key].byQuantity[q] = res.data.packages || [];
+						cache[key].bigger = res.data.bigger;
+						cache[key].byQuantity[quantity()] = res.data.packages || [];
+						cache[key].verdict[quantity()] = res.data.verdict;
 						show(cache[key]);
 					});
 				}).fail(function () {
@@ -1760,43 +1993,6 @@
 				});
 			}, 250);
 		}
-
-		$root.on('click', '[data-qty-step]', function () {
-			var q = Math.min(99, Math.max(1, (parseInt($qtyInput.val(), 10) || current) + parseInt($(this).attr('data-qty-step'), 10)));
-
-			$qtyInput.val(q).trigger('input');
-		});
-
-		$qtyInput.on('input', function () {
-			var q = parseInt($qtyInput.val(), 10);
-
-			clearTimeout(qtyTimer);
-
-			if (!validQuantity(q)) {
-				return;
-			}
-
-			qtyTimer = setTimeout(function () {
-				applyQuantity(q);
-			}, 250);
-		});
-
-		$qtyInput.on('change blur', function () {
-			var q = parseInt($qtyInput.val(), 10);
-
-			clearTimeout(qtyTimer);
-
-			if (!validQuantity(q)) {
-				$qtyInput.val(current);
-				return;
-			}
-
-			$qtyInput.val(q);
-
-			if (q !== current) {
-				applyQuantity(q);
-			}
-		});
 
 		return { refresh: refresh };
 	}
@@ -1827,6 +2023,8 @@
 			return [{ x: 0, y: 0, z: 0, w: 22, d: 22, h: 22, tape: true }, { x: 28, y: 0, z: 0, w: 22, d: 22, h: 22, tape: true }, { x: 56, y: 0, z: 0, w: 22, d: 22, h: 22, tape: true }];
 		}
 	};
+
+	var EXAMPLE = { single: 'una', apilado: 'apilado', multibulto: 'multi' };
 
 	var LABEL_ART = { label_one: 1, label_many: 2 };
 
@@ -1965,10 +2163,10 @@
 		incompleteText: incompleteText,
 		applyBadge: applyBadge,
 		syncCapacity: syncCapacity,
-		previewMax: PREVIEW_MAX,
 		bindCapacity: bindCapacity,
 		paint: paint,
 		createPreview: createPreview,
+		createFlow: createFlow,
 		mountIcons: mountIcons,
 		mountArt: mountArt,
 		dimField: dimField,

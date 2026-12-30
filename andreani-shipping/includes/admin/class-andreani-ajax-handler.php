@@ -14,10 +14,7 @@ class Andreani_Ajax_Handler {
 	 */
 	const BULK_ETIQUETAS_MAX = 50;
 
-	const SIM_SEARCH_LIMIT = 20;
-	const SIM_SEARCH_MIN   = 2;
 	const CART_LINES_MAX   = 50;
-	const PREVIEW_MAX_QUANTITY = 30;
 	const BULK_MAX             = 200;
 
 	private static $instance = null;
@@ -43,7 +40,6 @@ class Andreani_Ajax_Handler {
 		add_action( 'wp_ajax_andreani_bulk_overflow', array( $this, 'handle_bulk_overflow' ) );
 		add_action( 'wp_ajax_andreani_bulk_package', array( $this, 'handle_bulk_package' ) );
 		add_action( 'wp_ajax_andreani_test_quote', array( $this, 'handle_test_quote' ) );
-		add_action( 'wp_ajax_andreani_sim_search', array( $this, 'handle_sim_search' ) );
 		add_action( 'wp_ajax_andreani_simulate_cart', array( $this, 'handle_simulate_cart' ) );
 		add_action( 'wp_ajax_andreani_preview_bultos', array( $this, 'handle_preview_bultos' ) );
 		add_action( 'wp_ajax_andreani_order_packing', array( $this, 'handle_order_packing' ) );
@@ -442,7 +438,7 @@ class Andreani_Ajax_Handler {
 			'service'  => isset( $_POST['service'] ) ? Andreani_Products_Stats::sanitize_list( wp_unslash( $_POST['service'] ), Andreani_Products_Stats::SERVICES ) : array(),
 			'modes'    => isset( $_POST['mode'] ) ? Andreani_Products_Stats::sanitize_list( wp_unslash( $_POST['mode'] ), Andreani_Products_Stats::MODES ) : array(),
 			'overflows' => isset( $_POST['overflow'] ) ? Andreani_Products_Stats::sanitize_list( wp_unslash( $_POST['overflow'] ), Andreani_Products_Stats::OVERFLOWS ) : array(),
-			'unassigned' => isset( $_POST['package'] ) && in_array( 'unassigned', Andreani_Products_Stats::sanitize_list( wp_unslash( $_POST['package'] ), array( 'unassigned' ) ), true ),
+			'packages' => isset( $_POST['package'] ) ? Andreani_Products_Stats::sanitize_list( wp_unslash( $_POST['package'] ), Andreani_Products_List::package_values() ) : array(),
 			'per_page' => Andreani_Products_List::clamp_per_page( isset( $_POST['per_page'] ) ? $_POST['per_page'] : Andreani_Products_List::PER_PAGE_DEFAULT ),
 			'paged'    => isset( $_POST['paged'] ) ? absint( $_POST['paged'] ) : 1,
 		);
@@ -461,6 +457,10 @@ class Andreani_Ajax_Handler {
 		} else {
 			include ANDREANI_PLUGIN_DIR . 'includes/admin/views/products-rows.php';
 		}
+
+		$per_page_options = Andreani_Products_List::PER_PAGE_OPTIONS;
+		$current_per_page = $per_page;
+		require ANDREANI_PLUGIN_DIR . 'includes/admin/views/table-foot.php';
 
 		$html = ob_get_clean();
 
@@ -483,50 +483,6 @@ class Andreani_Ajax_Handler {
 		$force = isset( $_POST['force'] ) && 1 === absint( wp_unslash( $_POST['force'] ) );
 
 		wp_send_json_success( Andreani_Products_Stats::step( $force ) );
-	}
-
-	public function handle_sim_search() {
-		check_ajax_referer( 'andreani_sim_search', 'nonce' );
-
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_send_json_error( array( 'message' => __( 'No tenes permisos.', 'andreani-shipping' ) ), 403 );
-		}
-
-		$search  = isset( $_POST['s'] ) ? sanitize_text_field( wp_unslash( $_POST['s'] ) ) : '';
-		$results = array();
-
-		if ( '' === $search || mb_strlen( $search ) >= self::SIM_SEARCH_MIN ) {
-			$ids = Andreani_Products_List::query_ids( array(
-				'search'  => $search,
-				'orderby' => '' === $search ? 'sales' : 'title',
-				'limit'   => self::SIM_SEARCH_LIMIT,
-			) );
-
-			foreach ( $ids as $id ) {
-				$product = wc_get_product( $id );
-				if ( ! $product ) {
-					continue;
-				}
-
-				$item = Andreani_Products_List::build_item( $product );
-
-				$results[] = array(
-					'id'       => $id,
-					'name'     => $item['name'],
-					'sku'      => $item['sku'],
-					'thumb'    => $item['thumb_url'],
-					'packages' => $item['packages'],
-					'how'      => Andreani_Products_List::has_how( $item ) ? Andreani_Products_List::how_it_travels( $item ) : '',
-					'mode'     => $item['mode'],
-					'missing'  => 'missing' === $item['state'],
-				);
-			}
-		}
-
-		wp_send_json_success( array(
-			'results' => $results,
-			'limit'   => self::SIM_SEARCH_LIMIT,
-		) );
 	}
 
 	public function handle_simulate_cart() {
@@ -564,10 +520,15 @@ class Andreani_Ajax_Handler {
 		}
 
 		$decision = Andreani_Package_Builder::cart_decision( $counted );
+		$contents = array();
+		foreach ( $counted as $index => $line ) {
+			$contents[ $index ] = array( 'data' => $line['product'], 'quantity' => $line['quantity'] );
+		}
 
 		wp_send_json_success( array(
 			'packages'     => Andreani_Package_Builder::with_bundle( $groups, $names, $decision ),
 			'skipped'      => $skipped,
+			'verdict'      => $this->verdict_text( Andreani_Package_Builder::api_verdict( array( 'contents' => $contents ) ) ),
 			'force_bigger' => $decision['force_bigger'],
 			'force_reason' => $decision['reason'],
 			'force_line'   => $decision['line'],
@@ -951,29 +912,30 @@ class Andreani_Ajax_Handler {
 		}
 
 		$draft        = $this->parse_dispatch_draft( true );
-		$quantity     = isset( $_POST['quantity'] ) ? max( 1, min( 99, absint( $_POST['quantity'] ) ) ) : 1;
-		$max_quantity = isset( $_POST['max_quantity'] ) ? min( self::PREVIEW_MAX_QUANTITY, absint( $_POST['max_quantity'] ) ) : 0;
-		$rows         = is_wp_error( $draft ) ? array() : Andreani_Product_Bultos::preview_rows_from_draft( $draft );
-		$packages     = is_wp_error( $draft ) ? array() : Andreani_Product_Bultos::preview_packages_from_draft( $draft, $quantity );
-		$by_quantity  = array();
-		$force        = array();
+		$quantity     = isset( $_POST['quantity'] ) ? max( 1, min( Andreani_Product_Bultos::UNITS_MAX + 1, absint( $_POST['quantity'] ) ) ) : 1;
+		$valid        = ! is_wp_error( $draft );
 
-		if ( ! is_wp_error( $draft ) ) {
-			for ( $q = 1; $q <= $max_quantity; $q++ ) {
-				$by_quantity[ $q ] = Andreani_Product_Bultos::preview_packages_from_draft( $draft, $q );
-				$force[ $q ]       = Andreani_Product_Bultos::preview_force_bigger_from_draft( $draft, $q );
-			}
+		$product = $valid && isset( $_POST['product_id'] ) ? wc_get_product( absint( $_POST['product_id'] ) ) : null;
+		$verdict = null;
+		$bigger  = null;
 
-			$force[ $quantity ] = Andreani_Product_Bultos::preview_force_bigger_from_draft( $draft, $quantity );
+		if ( $product ) {
+			$filter  = $this->apply_dispatch_draft( $product, $draft );
+			$verdict = $this->verdict_text( Andreani_Package_Builder::api_verdict( array( 'contents' => array( array( 'data' => $product, 'quantity' => $quantity ) ) ) ) );
+			$found   = Andreani_Package_Builder::bigger_threshold( $product );
+			$bigger  = array( 'from' => $found['from'], 'reason' => Andreani_Product_Bultos::bigger_reason( $found ) );
+			remove_filter( 'get_post_metadata', $filter, 10 );
 		}
 
 		wp_send_json_success( array(
-			'rows'                 => $rows,
-			'html'                 => Andreani_Product_Bultos::render_preview( $rows ),
-			'packages'             => $packages,
-			'packages_by_quantity' => $by_quantity,
-			'force_bigger'         => $force,
+			'packages' => $valid ? Andreani_Product_Bultos::preview_packages_from_draft( $draft, $quantity ) : array(),
+			'verdict'  => $verdict,
+			'bigger'   => $bigger,
 		) );
+	}
+
+	private function verdict_text( array $verdict ) {
+		return array( 'bigger' => $verdict['bigger'], 'type' => $verdict['type'], 'reason' => Andreani_Product_Bultos::bigger_reason( $verdict ) );
 	}
 
 	public function handle_order_packing() {
@@ -1019,45 +981,24 @@ class Andreani_Ajax_Handler {
 			wp_send_json_error( array( 'message' => __( 'El CP de destino es obligatorio.', 'andreani-shipping' ) ), 422 );
 		}
 
+		if ( ! Andreani_Postcode::is_valid( $cp_destino ) ) {
+			wp_send_json_error( array( 'message' => __( 'El código postal no tiene un formato válido (ej: 1425 o C1425ABC).', 'andreani-shipping' ) ), 422 );
+		}
+
 		$lines = $this->parse_cart_lines();
 
 		if ( empty( $lines ) ) {
-			$product_id = isset( $_POST['product_id'] ) ? absint( $_POST['product_id'] ) : 0;
-			$quantity   = isset( $_POST['quantity'] ) ? absint( $_POST['quantity'] ) : 1;
-
-			if ( ! $product_id ) {
-				wp_send_json_error( array( 'message' => __( 'ID de producto inválido.', 'andreani-shipping' ) ), 400 );
-			}
-
-			$lines = array(
-				array(
-					'product_id' => $product_id,
-					'quantity'   => max( 1, min( 99, $quantity ) ),
-				),
-			);
+			wp_send_json_error( array( 'message' => __( 'ID de producto inválido.', 'andreani-shipping' ) ), 400 );
 		}
 
 		$contents      = array();
 		$contents_cost = 0.0;
 		$skipped       = array();
-		$draft_filter  = null;
 
 		foreach ( $lines as $line ) {
 			$product = wc_get_product( $line['product_id'] );
 			if ( ! $product ) {
 				wp_send_json_error( array( 'message' => __( 'Producto no encontrado.', 'andreani-shipping' ) ), 404 );
-			}
-
-			if ( 1 === count( $lines ) && isset( $_POST['dispatch_mode'] ) ) {
-				$draft = $this->parse_dispatch_draft();
-				if ( is_wp_error( $draft ) ) {
-					wp_send_json_error( array(
-						'message' => $draft->get_error_message(),
-						'field'   => $draft->get_error_data(),
-					), 422 );
-				}
-
-				$draft_filter = $this->apply_dispatch_draft( $product, $draft );
 			}
 
 			if ( 'missing' === Andreani_Products_Stats::classify_product( $product )['state'] ) {
@@ -1096,10 +1037,6 @@ class Andreani_Ajax_Handler {
 		}
 
 		$result = Andreani_Api_Manager::get_cotizacion( $package );
-
-		if ( $draft_filter ) {
-			remove_filter( 'get_post_metadata', $draft_filter, 10 );
-		}
 
 		if ( is_null( $result ) ) {
 			wp_send_json_error( array(

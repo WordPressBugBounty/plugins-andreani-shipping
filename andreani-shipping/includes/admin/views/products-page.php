@@ -61,86 +61,89 @@ defined( 'ABSPATH' ) || exit;
 			</div>
 
 			<div class="andreani-toolbar__filters">
-				<button type="button" class="andreani-filter-trigger" id="andreani-products-filters-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="andreani-products-filters-popover">
-					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-					<span class="andreani-filter-trigger__label"><?php esc_html_e( 'Filtros', 'andreani-shipping' ); ?></span>
-					<span class="andreani-filter-trigger__count" hidden>0</span>
-				</button>
+				<?php
+				$andreani_option = static function ( $group, $value, $label, $extra = array() ) use ( $counts ) {
+					return array_merge(
+						array(
+							'group' => $group,
+							'value' => $value,
+							'label' => $label,
+							'count' => isset( $counts[ $value ] ) ? $counts[ $value ] : null,
+						),
+						$extra
+					);
+				};
 
-				<div id="andreani-products-filters-popover" class="andreani-filters-popover" role="dialog" aria-label="<?php esc_attr_e( 'Filtros de productos', 'andreani-shipping' ); ?>" hidden>
-					<div class="andreani-filters-popover__body">
-						<?php
-						$filter_groups = array(
-							array(
-								__( 'Servicio', 'andreani-shipping' ),
-								array(
-									array( 'service', Andreani_Products_Stats::CLASS_PAQUETERIA, __( 'Paquetería', 'andreani-shipping' ) ),
-									array( 'service', Andreani_Products_Stats::CLASS_BIGGER, __( 'Bigger', 'andreani-shipping' ) ),
-									array( 'service', Andreani_Products_Stats::CLASS_MISSING, __( 'Faltan medidas', 'andreani-shipping' ) ),
-								),
-							),
-							array(
-								__( 'Cómo viaja', 'andreani-shipping' ),
-								array(
-									array( 'mode', Andreani_Product_Bultos::MODE_SINGLE, __( 'En una caja', 'andreani-shipping' ) ),
-									array( 'mode', Andreani_Product_Bultos::MODE_APILADO, __( 'Se apilan', 'andreani-shipping' ) ),
-									array( 'mode', Andreani_Product_Bultos::MODE_MULTIBULTO, __( 'Varias cajas', 'andreani-shipping' ) ),
-									array( 'overflow', Andreani_Product_Bultos::OVERFLOW_SEPARATE, __( 'Cada caja con su etiqueta', 'andreani-shipping' ) ),
-								),
-							),
-						);
-						if ( ! Andreani_Product_Bultos::overflow_supported() ) {
-							array_pop( $filter_groups[1][1] );
-						}
-						$filter_groups[] = array(
-							__( 'Paquete', 'andreani-shipping' ),
-							array(
-								array( 'package', 'unassigned', __( 'Sin paquete asignado', 'andreani-shipping' ) ),
-							),
-						);
-						$chip_icons = array(
-							'service'  => array(
-								Andreani_Products_Stats::CLASS_PAQUETERIA => 'paqueteria',
-								Andreani_Products_Stats::CLASS_BIGGER     => 'bigger',
-							),
-						);
-						foreach ( $filter_groups as $group ) :
-							?>
-							<section class="andreani-filters-section">
-								<header class="andreani-filters-section__header">
-									<h4 class="andreani-filters-section__title"><?php echo esc_html( $group[0] ); ?></h4>
-								</header>
-								<div class="andreani-filters-section__body">
-									<div class="andreani-quick-filters__group" role="group" aria-label="<?php echo esc_attr( $group[0] ); ?>">
-										<?php foreach ( $group[1] as list( $group_key, $value, $label ) ) : ?>
-											<button type="button" class="andreani-chip" aria-pressed="false" data-filter-group="<?php echo esc_attr( $group_key ); ?>" data-filter-value="<?php echo esc_attr( $value ); ?>" data-filter-label="<?php echo esc_attr( $label ); ?>"><?php if ( isset( $chip_icons[ $group_key ][ $value ] ) ) { echo Andreani_Product_Bultos::service_icon( $chip_icons[ $group_key ][ $value ] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-								} ?><?php echo esc_html( $label ); ?><?php if ( isset( $counts[ $value ] ) ) : ?> <span data-count="<?php echo esc_attr( $value ); ?>"><?php echo esc_html( number_format_i18n( $counts[ $value ] ) ); ?></span><?php endif; ?></button>
-										<?php endforeach; ?>
-									</div>
-								</div>
-							</section>
-						<?php endforeach; ?>
-					</div>
-					<footer class="andreani-filters-popover__footer">
-						<button type="button" class="andr-btn andr-btn--ghost andr-btn--sm" id="andreani-products-filters-clear"><?php esc_html_e( 'Limpiar', 'andreani-shipping' ); ?></button>
-						<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" id="andreani-products-filters-close"><?php esc_html_e( 'Cerrar', 'andreani-shipping' ); ?></button>
-					</footer>
-				</div>
+				$andreani_strings = Andreani_Product_Bultos::get_ui_strings();
+				$andreani_cajas   = array(
+					$andreani_option( 'mode', Andreani_Product_Bultos::MODE_SINGLE, __( 'En una caja', 'andreani-shipping' ), array( 'help' => $andreani_strings['kind_box_hint'] ) ),
+					$andreani_option( 'mode', Andreani_Product_Bultos::MODE_APILADO, __( 'Se apilan', 'andreani-shipping' ), array( 'help' => $andreani_strings['kind_stack_hint'] ) ),
+					$andreani_option( 'mode', Andreani_Product_Bultos::MODE_MULTIBULTO, __( 'Varias cajas', 'andreani-shipping' ), array( 'help' => $andreani_strings['kind_multi_hint'] ) ),
+				);
+				if ( Andreani_Product_Bultos::overflow_supported() ) {
+					$andreani_cajas[] = $andreani_option( 'overflow', Andreani_Product_Bultos::OVERFLOW_SEPARATE, __( 'Cada caja con su etiqueta', 'andreani-shipping' ) );
+				}
+				foreach ( $andreani_cajas as $andreani_i => $andreani_fila ) {
+					$andreani_cajas[ $andreani_i ]['node'] = Andreani_Products_List::filter_icon( $andreani_fila['value'] );
+				}
+
+				$andreani_paquetes = array();
+				foreach ( Andreani_Store_Boxes::all() as $andreani_caja ) {
+					$andreani_paquetes[] = $andreani_option(
+						'package',
+						$andreani_caja['id'],
+						$andreani_caja['name'],
+						array(
+							'node' => Andreani_Products_List::package_thumb( $andreani_caja ),
+							'help' => Andreani_Store_Boxes::dims_text( $andreani_caja ),
+						)
+					);
+				}
+				$andreani_paquetes[] = $andreani_option(
+					'package',
+					'unassigned',
+					__( 'Sin paquete asignado', 'andreani-shipping' ),
+					array(
+						'node'      => Andreani_Products_List::filter_icon( 'unassigned' ),
+						'separated' => ! empty( $andreani_paquetes ),
+					)
+				);
+
+				$andreani_pills = array(
+					array( 'product-boxes', __( 'Cajas', 'andreani-shipping' ), $andreani_cajas ),
+					array( 'product-package', __( 'Paquete', 'andreani-shipping' ), $andreani_paquetes ),
+					array(
+						'product-service',
+						__( 'Servicio', 'andreani-shipping' ),
+						array(
+							$andreani_option( 'service', Andreani_Products_Stats::CLASS_PAQUETERIA, __( 'Paquetería', 'andreani-shipping' ), array( 'node' => Andreani_Product_Bultos::service_icon( 'paqueteria' ), 'help' => $andreani_strings['pack_home_or_branch'] ) ),
+							$andreani_option( 'service', Andreani_Products_Stats::CLASS_BIGGER, __( 'Bigger', 'andreani-shipping' ), array( 'node' => Andreani_Product_Bultos::service_icon( 'bigger' ), 'help' => $andreani_strings['big_home_only'] ) ),
+							$andreani_option( 'service', Andreani_Products_Stats::CLASS_MISSING, __( 'Faltan medidas', 'andreani-shipping' ), array( 'separated' => true, 'node' => Andreani_Products_List::filter_icon( Andreani_Products_Stats::CLASS_MISSING ) ) ),
+						),
+					),
+				);
+
+				$andreani_pill_body = '';
+				foreach ( $andreani_pills as list( $andreani_pill_key, $andreani_pill_title, $andreani_pill_options ) ) {
+					require ANDREANI_PLUGIN_DIR . 'includes/admin/views/filter-pill.php';
+				}
+				?>
 			</div>
 
-			<button type="button" class="andr-btn andr-btn--primary andreani-toolbar__sim" id="andreani-cart-sim-open">
-				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2.5 3.5h2.6l2.4 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.2l1.7-7.3H6.1"/></svg>
-				<?php esc_html_e( 'Simular un carrito', 'andreani-shipping' ); ?>
-			</button>
+			<div class="andreani-toolbar__utils">
+				<button type="button" class="andr-btn andr-btn--primary andreani-toolbar__sim" id="andreani-test-cart-toggle" aria-expanded="false" aria-controls="andreani-test-cart">
+					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2.5 3.5h2.6l2.4 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.2l1.7-7.3H6.1"/></svg>
+					<?php esc_html_e( 'Carrito de prueba', 'andreani-shipping' ); ?>
+					<span class="andreani-toolbar__sim-count" hidden></span>
+				</button>
+			</div>
 
 		</div>
 
-		<div class="andreani-active-pills" id="andreani-products-pills">
-			<div class="andreani-active-pills__list" id="andreani-products-pills-list"></div>
-			<button type="button" class="andreani-active-pills__clear" id="andreani-products-pills-clear">
-				<?php esc_html_e( 'Limpiar todo', 'andreani-shipping' ); ?>
-			</button>
-		</div>
+		<?php
+		$andreani_applied_id = 'andreani-products-pills';
+		require ANDREANI_PLUGIN_DIR . 'includes/admin/views/active-pills.php';
+		?>
 
 		<div class="andr-dispatch__warnbox" id="andreani-products-missing"<?php echo $counts[ Andreani_Products_Stats::FILTER_MISSING ] > 0 ? '' : ' hidden'; ?>>
 			<span>
@@ -173,26 +176,15 @@ defined( 'ABSPATH' ) || exit;
 				<p class="andreani-bulk__pkgmsg" id="andreani-bulk-pkg-msg" role="status" hidden></p>
 			</div>
 		</div>
-		<div id="andreani-products-table-container">
+		<div id="andreani-products-table-container" data-per-page="<?php echo esc_attr( Andreani_Products_List::resolve_per_page() ); ?>">
 			<?php Andreani_Admin_Loader::render( '', Andreani_Admin_Loader::SIZE_LG, Andreani_Admin_Loader::products_phrases() ); ?>
 		</div>
 
 		<?php $current_per_page = Andreani_Products_List::resolve_per_page(); ?>
-		<div class="andreani-per-page" role="group" aria-label="<?php esc_attr_e( 'Cantidad por página', 'andreani-shipping' ); ?>">
-			<span class="andreani-per-page__label"><?php esc_html_e( 'Por página', 'andreani-shipping' ); ?></span>
-			<?php foreach ( Andreani_Products_List::PER_PAGE_OPTIONS as $opt ) : ?>
-				<button
-					type="button"
-					class="andreani-per-page__btn<?php echo $current_per_page === $opt ? ' is-active' : ''; ?>"
-					data-per-page="<?php echo esc_attr( $opt ); ?>"
-					aria-pressed="<?php echo $current_per_page === $opt ? 'true' : 'false'; ?>"
-				><?php echo esc_html( $opt ); ?></button>
-			<?php endforeach; ?>
-		</div>
 	</form>
 		</div>
 	</div>
 </div>
 
 <?php require ANDREANI_PLUGIN_DIR . 'includes/admin/views/product-editor-panel.php'; ?>
-<?php require ANDREANI_PLUGIN_DIR . 'includes/admin/views/product-simulator-modal.php'; ?>
+<?php require ANDREANI_PLUGIN_DIR . 'includes/admin/views/test-cart-panel.php'; ?>

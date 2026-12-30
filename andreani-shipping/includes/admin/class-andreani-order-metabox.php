@@ -89,13 +89,19 @@ class Andreani_Order_Metabox {
 		$shipment  = Andreani_Shipments_List::get_order_shipment_data( $order );
 		$internal  = '' !== $data['tracking_status'] ? Andreani_Shipments_List::map_tracking_status( $data['tracking_status'] ) : $shipment['shipping_status'];
 		$has_error = ! $data['created'] && '' !== (string) $data['last_error'];
-		$status    = Andreani_Shipment_Status::unify( $internal, $has_error );
-		$service   = Andreani_Shipments_List::get_service_config( (string) $shipment['delivery_mode'] );
+		$status    = Andreani_Shipment_Status::for_item(
+			array(
+				'shipping_status' => $internal,
+				'client_type'     => isset( $shipment['client_type'] ) ? $shipment['client_type'] : '',
+				'payment_status'  => isset( $shipment['payment_status'] ) ? $shipment['payment_status'] : '',
+				'last_error'      => $has_error ? $data['last_error'] : '',
+			)
+		);
 
 		return array(
 			'status_key'   => $status,
 			'status_text'  => Andreani_Shipment_Status::label( $status ),
-			'service_text' => $service['label'],
+			'service_text' => Andreani_Shipments_Filters::service_label( (string) $shipment['delivery_mode'] ),
 		);
 	}
 

@@ -18,7 +18,7 @@ $ov_options   = array(
 );
 ?>
 <div class="andr-overflow" data-andr="overflow" data-no-bigger="<?php echo false === Andreani_Product_Bultos::account_has_bigger() ? '1' : '0'; ?>" data-overflow-supported="<?php echo $ov_supported ? '1' : '0'; ?>">
-	<div class="andr-ask" data-andr="capacity-overflow-wrap"<?php echo ( $ov_supported && ! $ov_multi ) ? '' : ' hidden'; ?>>
+	<div class="andr-ask" data-flow-step="3" data-andr="capacity-overflow-wrap"<?php echo ( $ov_supported && ! $ov_multi ) ? '' : ' hidden'; ?>>
 		<span class="andr-ask__q" id="<?php echo esc_attr( $overflow['prefix'] ); ?>overflow-q"><?php echo esc_html( $strings['overflow_question'] ); ?></span>
 		<input type="hidden" name="<?php echo esc_attr( $overflow['field']['name'] ); ?>" id="<?php echo esc_attr( $overflow['prefix'] . 'overflow' ); ?>" value="<?php echo esc_attr( $ov_view['stored'] ); ?>" data-andr="overflow-input">
 		<div class="andr-opts" role="radiogroup" aria-labelledby="<?php echo esc_attr( $overflow['prefix'] ); ?>overflow-q">
@@ -34,5 +34,4 @@ $ov_options   = array(
 			<?php endforeach; ?>
 		</div>
 	</div>
-	<p class="andr-dispatch__warnbox" data-andr="no-bigger" hidden><?php echo esc_html( $strings['no_bigger'] ); ?></p>
 </div>

@@ -12,6 +12,8 @@ class Andreani_Origen {
 	const MODO_AUTO   = 'auto';
 	const MODO_FIJADA = 'fijada';
 
+	const BIGGER = '_bigger';
+
 	const FUENTE_WOOCOMMERCE = 'woocommerce';
 	const FUENTE_MANUAL      = 'manual';
 
@@ -24,6 +26,10 @@ class Andreani_Origen {
 			'sucursal_codigo'      => '',
 			'sucursal_nombre'      => '',
 			'sucursal_direccion'   => '',
+			'modo_bigger'                 => self::MODO_AUTO,
+			'sucursal_bigger_codigo'      => '',
+			'sucursal_bigger_nombre'      => '',
+			'sucursal_bigger_direccion'   => '',
 			'calle'                => '',
 			'numero'               => '',
 			'piso'                 => '',
@@ -50,12 +56,16 @@ class Andreani_Origen {
 			$origen[ $key ] = isset( $stored[ $key ] ) ? $stored[ $key ] : $default;
 		}
 
-		if ( ! in_array( $origen['modo'], array( self::MODO_AUTO, self::MODO_FIJADA ), true ) ) {
-			$origen['modo'] = self::MODO_AUTO;
-		}
+		foreach ( array( '', self::BIGGER ) as $sufijo ) {
+			$modo = 'modo' . $sufijo;
 
-		if ( self::MODO_FIJADA === $origen['modo'] && '' === (string) $origen['sucursal_codigo'] ) {
-			$origen['modo'] = self::MODO_AUTO;
+			if ( ! in_array( $origen[ $modo ], array( self::MODO_AUTO, self::MODO_FIJADA ), true ) ) {
+				$origen[ $modo ] = self::MODO_AUTO;
+			}
+
+			if ( self::MODO_FIJADA === $origen[ $modo ] && '' === (string) $origen[ 'sucursal' . $sufijo . '_codigo' ] ) {
+				$origen[ $modo ] = self::MODO_AUTO;
+			}
 		}
 
 		if ( ! in_array( $origen['direccion_fuente'], array( self::FUENTE_WOOCOMMERCE, self::FUENTE_MANUAL, '' ), true ) ) {
@@ -68,16 +78,18 @@ class Andreani_Origen {
 	}
 
 	/**
+	 * @param bool $bigger Si se pide la sucursal de los envíos Bigger.
 	 * @return string Código de la sucursal fijada, o '' si el origen es automático.
 	 */
-	public static function get_pin() {
+	public static function get_pin( $bigger = false ) {
+		$sufijo = $bigger ? self::BIGGER : '';
 		$origen = self::get();
 
-		if ( self::MODO_FIJADA !== $origen['modo'] ) {
+		if ( self::MODO_FIJADA !== $origen[ 'modo' . $sufijo ] ) {
 			return '';
 		}
 
-		return (string) $origen['sucursal_codigo'];
+		return (string) $origen[ 'sucursal' . $sufijo . '_codigo' ];
 	}
 
 	/**
@@ -95,14 +107,16 @@ class Andreani_Origen {
 			$origen[ $key ] = sanitize_text_field( (string) $value );
 		}
 
-		if ( ! in_array( $origen['modo'], array( self::MODO_AUTO, self::MODO_FIJADA ), true ) ) {
-			$origen['modo'] = self::MODO_AUTO;
-		}
+		foreach ( array( '', self::BIGGER ) as $sufijo ) {
+			if ( ! in_array( $origen[ 'modo' . $sufijo ], array( self::MODO_AUTO, self::MODO_FIJADA ), true ) ) {
+				$origen[ 'modo' . $sufijo ] = self::MODO_AUTO;
+			}
 
-		if ( self::MODO_AUTO === $origen['modo'] ) {
-			$origen['sucursal_codigo']    = '';
-			$origen['sucursal_nombre']    = '';
-			$origen['sucursal_direccion'] = '';
+			if ( self::MODO_AUTO === $origen[ 'modo' . $sufijo ] ) {
+				$origen[ 'sucursal' . $sufijo . '_codigo' ]    = '';
+				$origen[ 'sucursal' . $sufijo . '_nombre' ]    = '';
+				$origen[ 'sucursal' . $sufijo . '_direccion' ] = '';
+			}
 		}
 
 		$origen['remitente_nombre']     = self::sanitize_nombre_remitente( $origen['remitente_nombre'] );
@@ -178,39 +192,12 @@ class Andreani_Origen {
 			$values['remitente_nombre'] = self::sanitize_nombre_remitente( $post_data['remitente_nombre'] );
 		}
 
-		if ( ! empty( $post_data['sucursal_presente'] ) ) {
-			$codigo = isset( $post_data['sucursal_codigo'] ) && is_scalar( $post_data['sucursal_codigo'] )
-				? sanitize_text_field( (string) $post_data['sucursal_codigo'] )
-				: '';
-
-			if ( '' === $codigo ) {
-				$values['modo']               = self::MODO_AUTO;
-				$values['sucursal_codigo']    = '';
-				$values['sucursal_nombre']    = '';
-				$values['sucursal_direccion'] = '';
-			} else {
-				$catalogo = isset( $post_data['sucursales'] ) && is_array( $post_data['sucursales'] )
-					? $post_data['sucursales']
-					: array();
-
-				$nombre    = '';
-				$direccion = '';
-				if ( isset( $catalogo[ $codigo ] ) && is_array( $catalogo[ $codigo ] ) ) {
-					$entrada   = $catalogo[ $codigo ];
-					$nombre    = isset( $entrada['nombre'] ) && is_scalar( $entrada['nombre'] ) ? sanitize_text_field( (string) $entrada['nombre'] ) : '';
-					$direccion = isset( $entrada['direccion'] ) && is_scalar( $entrada['direccion'] ) ? sanitize_text_field( (string) $entrada['direccion'] ) : '';
-				}
-
-				if ( '' === $nombre && $codigo === (string) $previo['sucursal_codigo'] ) {
-					$nombre    = $previo['sucursal_nombre'];
-					$direccion = $previo['sucursal_direccion'];
-				}
-
-				$values['modo']               = self::MODO_FIJADA;
-				$values['sucursal_codigo']    = $codigo;
-				$values['sucursal_nombre']    = $nombre;
-				$values['sucursal_direccion'] = $direccion;
-			}
+		foreach ( array( '', self::BIGGER ) as $sufijo ) {
+			// Sin lista en el POST (buscando o falló) "usar" igual tiene que soltar la sucursal anterior.
+			$sin_lista = empty( $post_data[ 'sucursal' . $sufijo . '_presente' ] );
+			$values   += $sin_lista && isset( $post_data['cp_respuesta'] ) && 'usar' === $post_data['cp_respuesta']
+				? array( 'modo' . $sufijo => self::MODO_AUTO )
+				: self::sucursal_desde_post( $post_data, $previo, $sufijo );
 		}
 
 		if ( empty( $values ) ) {
@@ -220,31 +207,65 @@ class Andreani_Origen {
 		return self::save( $values );
 	}
 
+	private static function sucursal_desde_post( array $post_data, array $previo, $sufijo ) {
+		if ( empty( $post_data[ 'sucursal' . $sufijo . '_presente' ] ) ) {
+			return array();
+		}
+
+		$clave_codigo = 'sucursal' . $sufijo . '_codigo';
+		$codigo       = isset( $post_data[ $clave_codigo ] ) && is_scalar( $post_data[ $clave_codigo ] )
+			? sanitize_text_field( (string) $post_data[ $clave_codigo ] )
+			: '';
+
+		$nombre    = '';
+		$direccion = '';
+
+		if ( '' !== $codigo ) {
+			$catalogo = isset( $post_data[ 'sucursales' . $sufijo ] ) && is_array( $post_data[ 'sucursales' . $sufijo ] )
+				? $post_data[ 'sucursales' . $sufijo ]
+				: array();
+
+			if ( isset( $catalogo[ $codigo ] ) && is_array( $catalogo[ $codigo ] ) ) {
+				$entrada   = $catalogo[ $codigo ];
+				$nombre    = isset( $entrada['nombre'] ) && is_scalar( $entrada['nombre'] ) ? sanitize_text_field( (string) $entrada['nombre'] ) : '';
+				$direccion = isset( $entrada['direccion'] ) && is_scalar( $entrada['direccion'] ) ? sanitize_text_field( (string) $entrada['direccion'] ) : '';
+			}
+
+			if ( '' === $nombre && $codigo === (string) $previo[ $clave_codigo ] ) {
+				$nombre    = $previo[ 'sucursal' . $sufijo . '_nombre' ];
+				$direccion = $previo[ 'sucursal' . $sufijo . '_direccion' ];
+			}
+		}
+
+		return array(
+			'modo' . $sufijo                    => '' === $codigo ? self::MODO_AUTO : self::MODO_FIJADA,
+			$clave_codigo                       => $codigo,
+			'sucursal' . $sufijo . '_nombre'    => $nombre,
+			'sucursal' . $sufijo . '_direccion' => $direccion,
+		);
+	}
+
 	/**
 	 * @param string $motivo Se registra en el log para poder rastrear por qué se soltó el pin.
 	 * @return bool true si había una sucursal fijada y se liberó.
 	 */
 	public static function reset_pin( $motivo = '' ) {
-		$origen = self::get();
+		$codigos = array_filter( array( self::get_pin(), self::get_pin( true ) ) );
 
-		if ( self::MODO_FIJADA !== $origen['modo'] ) {
+		if ( empty( $codigos ) ) {
 			return false;
 		}
 
-		$codigo = (string) $origen['sucursal_codigo'];
-
 		self::save(
 			array(
-				'modo'               => self::MODO_AUTO,
-				'sucursal_codigo'    => '',
-				'sucursal_nombre'    => '',
-				'sucursal_direccion' => '',
+				'modo'        => self::MODO_AUTO,
+				'modo_bigger' => self::MODO_AUTO,
 			)
 		);
 
 		if ( class_exists( 'Andreani_Utils' ) ) {
 			Andreani_Utils::andreani_log(
-				"[ORIGEN] Sucursal fijada {$codigo} liberada: {$motivo}",
+				'[ORIGEN] Sucursal fijada ' . implode( ', ', $codigos ) . " liberada: {$motivo}",
 				'info'
 			);
 		}

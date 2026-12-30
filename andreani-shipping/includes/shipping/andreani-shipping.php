@@ -510,7 +510,8 @@ class Andreani_Shipping extends WC_Shipping_Method {
 				</div>
 			<?php else :
 				$this->render_bloque_direccion_origen( $ctx );
-				$this->render_bloque_sucursal_origen( $ctx );
+				$this->render_aviso_cambio_cp();
+				$this->render_bloques_sucursal_origen( $ctx );
 			endif; ?>
 		</div>
 		<?php
@@ -679,13 +680,32 @@ class Andreani_Shipping extends WC_Shipping_Method {
 			'provincia' => array( __( 'Provincia', 'andreani-shipping' ), __( 'Ej: Buenos Aires', 'andreani-shipping' ) ),
 		);
 		?>
-		<div class="andreani-section">
+		<?php
+		$key_cp    = $this->get_field_key( 'cp_origen' );
+		$con_error = $this->direccion_con_error( $key_cp );
+		$completa  = ! $con_error && ! $aviso && $this->direccion_completa( $origen, $ctx['cp_origen'] );
+		$linea     = trim( $origen['calle'] . ' ' . $origen['numero'] );
+		$linea     = implode( ', ', array_filter( array( $linea, $origen['localidad'], '' !== (string) $ctx['cp_origen'] ? 'CP ' . $ctx['cp_origen'] : '' ) ) );
+		?>
+		<div class="andreani-section andreani-origen-dir<?php echo $completa ? ' andreani-origen-dir--completa' : ''; ?>" data-andreani-origen-dir<?php echo $con_error ? ' data-error="1"' : ''; ?>>
 			<h3 class="andreani-section-heading andreani-section-heading--with-icon">
 				<span class="andreani-section-heading__icon" aria-hidden="true">
 					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
 				</span>
-				<span class="andreani-section-heading__title"><?php esc_html_e( 'Dirección de origen', 'andreani-shipping' ); ?></span>
+				<span class="andreani-section-heading__title"><?php esc_html_e( '¿Desde dónde despachás?', 'andreani-shipping' ); ?></span>
 			</h3>
+
+			<div class="andr-card andreani-origen-dir__resumen">
+				<span class="andreani-origen-dir__texto">
+					<span class="andreani-despacho__nombre" data-andreani-dir-linea><?php echo esc_html( $linea ); ?></span>
+					<?php if ( '' !== (string) $origen['remitente_nombre'] ) : ?>
+						<span class="andreani-despacho__direccion"><?php echo esc_html( sprintf( /* translators: %s: nombre del remitente. */ __( 'Remitente: %s', 'andreani-shipping' ), $origen['remitente_nombre'] ) ); ?></span>
+					<?php endif; ?>
+				</span>
+				<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm" aria-expanded="false" aria-controls="andreani_origen_form" data-andreani-dir-editar><?php esc_html_e( 'Editar', 'andreani-shipping' ); ?></button>
+			</div>
+
+			<div class="andreani-origen-dir__form" id="andreani_origen_form">
 			<p class="andreani-section-description"><?php esc_html_e( 'La dirección desde la que despachás. Andreani la usa para cotizar y para dar de alta tus envíos.', 'andreani-shipping' ); ?></p>
 
 			<?php if ( $aviso ) : ?>
@@ -739,8 +759,117 @@ class Andreani_Shipping extends WC_Shipping_Method {
 					</p>
 				<?php endforeach; ?>
 			</div>
+				<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm andreani-origen-dir__listo" data-andreani-dir-listo><?php esc_html_e( 'Listo', 'andreani-shipping' ); ?></button>
+			</div>
 		</div>
 		<?php
+	}
+
+	private function direccion_completa( $origen, $cp ) {
+		foreach ( array( 'calle', 'numero', 'localidad' ) as $campo ) {
+			if ( '' === trim( (string) $origen[ $campo ] ) ) {
+				return false;
+			}
+		}
+
+		return Andreani_Postcode::is_valid( (string) $cp );
+	}
+
+	private function direccion_con_error( $key_cp ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Solo decide si el bloque se muestra abierto.
+		return isset( $_POST[ $key_cp ] ) && ! Andreani_Postcode::is_valid( sanitize_text_field( wp_unslash( $_POST[ $key_cp ] ) ) );
+	}
+
+	private function render_aviso_cambio_cp() {
+		?>
+		<input type="hidden" name="andreani_origen[cp_respuesta]" value="" data-andreani-cp-respuesta />
+		<div aria-live="polite">
+			<div class="andreani-origen-aviso andreani-origen-cambio" data-andreani-cp-aviso hidden>
+				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+				<div>
+					<strong><?php esc_html_e( 'Cambiaste el código postal', 'andreani-shipping' ); ?></strong>
+					<p><?php esc_html_e( 'Tus sucursales siguen siendo las de la dirección anterior. ¿Querés usar las recomendadas para la nueva?', 'andreani-shipping' ); ?></p>
+					<ul data-andreani-cp-cambios></ul>
+					<div class="andr-btn-group">
+						<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" data-andreani-cp-usar><?php esc_html_e( 'Usar las recomendadas', 'andreani-shipping' ); ?></button>
+						<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm" data-andreani-cp-dejar><?php esc_html_e( 'Dejar como están', 'andreani-shipping' ); ?></button>
+					</div>
+				</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * La recomendada que la tienda tenía en pantalla: no depende de que la API responda al guardar.
+	 */
+	private function sucursal_vista( $post_origen, $bigger ) {
+		$prefijo = 'vista' . ( $bigger ? Andreani_Origen::BIGGER : '' ) . '_';
+		$leer    = static function ( $campo ) use ( $post_origen, $prefijo ) {
+			$clave = $prefijo . $campo;
+
+			return is_array( $post_origen ) && isset( $post_origen[ $clave ] ) && is_scalar( $post_origen[ $clave ] )
+				? mb_substr( sanitize_text_field( (string) $post_origen[ $clave ] ), 0, 200, 'UTF-8' )
+				: '';
+		};
+
+		$codigo = $leer( 'codigo' );
+		if ( ! preg_match( '/^[A-Za-z0-9_-]{1,40}$/', $codigo ) ) {
+			return null;
+		}
+
+		return array(
+			'codigo'      => $codigo,
+			'descripcion' => $leer( 'nombre' ),
+			'direccion'   => $leer( 'direccion' ),
+		);
+	}
+
+	/**
+	 * Un CP nuevo nunca cambia de sucursal en silencio: salvo que la tienda haya pedido
+	 * las recomendadas, la que estaba en automático queda fijada en la que veía.
+	 *
+	 * @return bool Si se fijó alguna.
+	 */
+	private function conservar_sucursales( $cp_previo, $cp_nuevo, $respuesta, $post_origen = array() ) {
+		if ( '' === $cp_previo || $cp_previo === $cp_nuevo || 'usar' === $respuesta ) {
+			return false;
+		}
+
+		$servicios = true === Andreani_Product_Bultos::account_has_bigger() ? array( false, true ) : array( false );
+		$fijada    = false;
+
+		foreach ( $servicios as $bigger ) {
+			if ( '' !== Andreani_Origen::get_pin( $bigger ) ) {
+				continue;
+			}
+
+			$antes = $this->sucursal_vista( $post_origen, $bigger );
+			if ( null === $antes ) {
+				$antes = Andreani_Api_Manager::get_origen_predeterminado( $cp_previo, $bigger );
+			}
+			if ( ! is_array( $antes ) || empty( $antes['codigo'] ) ) {
+				continue;
+			}
+
+			$despues = Andreani_Api_Manager::get_origen_predeterminado( $cp_nuevo, $bigger );
+			if ( is_array( $despues ) && isset( $despues['codigo'] ) && (string) $despues['codigo'] === (string) $antes['codigo'] ) {
+				continue;
+			}
+
+			$sufijo = $bigger ? Andreani_Origen::BIGGER : '';
+			Andreani_Origen::save(
+				array(
+					'modo' . $sufijo                    => Andreani_Origen::MODO_FIJADA,
+					'sucursal' . $sufijo . '_codigo'    => (string) $antes['codigo'],
+					'sucursal' . $sufijo . '_nombre'    => isset( $antes['descripcion'] ) ? (string) $antes['descripcion'] : '',
+					'sucursal' . $sufijo . '_direccion' => isset( $antes['direccion'] ) ? (string) $antes['direccion'] : '',
+				)
+			);
+			$fijada = true;
+		}
+
+		return $fijada;
 	}
 
 	/**
@@ -767,109 +896,197 @@ class Andreani_Shipping extends WC_Shipping_Method {
 		}
 	}
 
-	private function render_bloque_sucursal_origen( $ctx ) {
-		$vista = $this->resolve_origen_view( $ctx );
+	private function render_bloques_sucursal_origen( $ctx ) {
+		$tiene_bigger = true === Andreani_Product_Bultos::account_has_bigger();
 		?>
 		<div class="andreani-section">
-			<fieldset class="andreani-origen-sucursales">
-				<legend class="andreani-section-heading andreani-section-heading--with-icon">
-					<span class="andreani-section-heading__icon" aria-hidden="true">
-						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-6 9 6v12"/><path d="M9 21v-6h6v6"/></svg>
-					</span>
-					<span class="andreani-section-heading__title"><?php esc_html_e( 'Sucursal de origen', 'andreani-shipping' ); ?></span>
-				</legend>
-				<p class="andreani-section-description"><?php esc_html_e( 'Elegí la sucursal desde la que despachás. Si no elegís ninguna, Andreani la asigna por tu código postal.', 'andreani-shipping' ); ?></p>
+			<h3 class="andreani-section-heading andreani-section-heading--with-icon">
+				<span class="andreani-section-heading__icon" aria-hidden="true">
+					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-6 9 6v12"/><path d="M9 21v-6h6v6"/></svg>
+				</span>
+				<span class="andreani-section-heading__title"><?php esc_html_e( '¿A qué sucursal llevás tus envíos?', 'andreani-shipping' ); ?></span>
+			</h3>
+			<p class="andreani-section-description"><?php esc_html_e( 'Te recomendamos la más cercana a tu dirección. Podés cambiarla cuando quieras.', 'andreani-shipping' ); ?></p>
 
-				<div class="andreani-origen-buscador"<?php echo $vista['disponible'] ? '' : ' hidden'; ?> data-andreani-origen-buscador>
+			<div class="andreani-despacho" data-andreani-despacho>
+				<?php
+				$this->render_bloque_sucursal_origen( $ctx, false );
+
+				if ( $tiene_bigger ) {
+					$this->render_bloque_sucursal_origen( $ctx, true );
+				}
+				?>
+			</div>
+		</div>
+		<?php
+	}
+
+	private function render_bloque_sucursal_origen( $ctx, $bigger ) {
+		$vista   = $this->resolve_origen_view( $ctx, $bigger );
+		$resumen = $this->resumen_origen( $ctx['origen'], $vista, $bigger );
+		$id      = $bigger ? 'andreani_despacho_bigger' : 'andreani_despacho_paqueteria';
+		$titulo  = $bigger ? __( 'Envíos grandes (Bigger)', 'andreani-shipping' ) : __( 'Paquetería', 'andreani-shipping' );
+		$visible = $vista['disponible'] || '' !== $resumen['codigo'];
+		?>
+		<div class="andreani-despacho__bloque<?php echo $vista['disponible'] ? '' : ' andreani-despacho__bloque--sin-lista'; ?>" data-andreani-origen-bloque data-bigger="<?php echo $bigger ? '1' : '0'; ?>" data-guardado="<?php echo esc_attr( $resumen['codigo'] ); ?>">
+			<div class="andr-card andreani-despacho__card" role="group" aria-labelledby="<?php echo esc_attr( $id . '_titulo' ); ?>">
+				<div class="andreani-despacho__cabecera">
+					<?php echo Andreani_Product_Bultos::service_icon( $bigger ? 'bigger' : 'paqueteria' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- service_icon() ya escapa. ?>
+					<span class="andreani-despacho__servicio">
+						<strong class="andreani-despacho__titulo" id="<?php echo esc_attr( $id . '_titulo' ); ?>"><?php echo esc_html( $titulo ); ?></strong>
+						<span class="andreani-despacho__bajada"><?php echo esc_html( $bigger ? __( 'Más de 50 kg', 'andreani-shipping' ) : __( 'Pedidos comunes', 'andreani-shipping' ) ); ?></span>
+					</span>
+				</div>
+
+				<div class="andreani-despacho__estado" aria-live="polite" data-andreani-origen-estado<?php echo $vista['disponible'] ? ' hidden' : ''; ?>>
+					<?php if ( ! $vista['disponible'] ) : ?>
+						<p class="andreani-origen-estado andreani-origen-estado--vacio"><?php echo esc_html( $vista['mensaje'] ); ?></p>
+					<?php endif; ?>
+				</div>
+
+				<div class="andreani-despacho__resumen" data-andreani-origen-resumen<?php echo $visible ? '' : ' hidden'; ?>>
+					<span class="andr-badge andr-badge--sm <?php echo '' === $resumen['codigo'] ? 'andr-badge--success' : 'andr-badge--info'; ?>" data-andreani-origen-badge><?php echo esc_html( '' === $resumen['codigo'] ? __( 'Recomendada', 'andreani-shipping' ) : __( 'Elegida por vos', 'andreani-shipping' ) ); ?></span>
+					<span class="andreani-despacho__nombre" data-andreani-origen-nombre><?php echo esc_html( $resumen['nombre'] ); ?></span>
+					<span class="andreani-despacho__direccion" title="<?php echo esc_attr( $resumen['direccion'] ); ?>" data-andreani-origen-direccion><?php echo esc_html( $resumen['direccion'] ); ?></span>
+					<span class="andreani-despacho__pendiente" role="status" data-andreani-origen-pendiente hidden><?php esc_html_e( 'Guardá los cambios para aplicarla.', 'andreani-shipping' ); ?></span>
+					<span class="andreani-despacho__acciones">
+						<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm andreani-despacho__cambiar" aria-expanded="false" aria-controls="<?php echo esc_attr( $id . '_panel' ); ?>" data-andreani-origen-cambiar><?php esc_html_e( 'Cambiar', 'andreani-shipping' ); ?></button>
+						<a class="andreani-origen-opcion__mapa" data-andreani-origen-mapa href="<?php echo esc_url( '' !== $resumen['direccion'] ? $this->build_maps_url( $resumen['direccion'] ) : '' ); ?>" target="_blank" rel="noopener noreferrer"<?php echo '' !== $resumen['direccion'] ? '' : ' hidden'; ?>><?php esc_html_e( 'Ver en el mapa', 'andreani-shipping' ); ?></a>
+					</span>
+				</div>
+			</div>
+
+			<?php if ( $vista['disponible'] && ! empty( $vista['default']['codigo'] ) ) : ?>
+				<?php $sufijo = $bigger ? Andreani_Origen::BIGGER : ''; ?>
+				<?php foreach ( array( 'codigo', 'nombre', 'direccion' ) as $campo ) : ?>
+					<input type="hidden" name="<?php echo esc_attr( 'andreani_origen[vista' . $sufijo . '_' . $campo . ']' ); ?>" value="<?php echo esc_attr( isset( $vista['default'][ $campo ] ) ? $vista['default'][ $campo ] : '' ); ?>" />
+				<?php endforeach; ?>
+			<?php endif; ?>
+
+			<div class="andr-card andreani-despacho__panel" id="<?php echo esc_attr( $id . '_panel' ); ?>">
+				<strong class="andreani-despacho__titulo"><?php echo esc_html( $titulo ); ?></strong>
+				<?php if ( $bigger ) : ?>
+					<span class="andreani-despacho__bajada"><?php esc_html_e( 'No todas las sucursales reciben envíos grandes.', 'andreani-shipping' ); ?></span>
+				<?php endif; ?>
+
+				<div class="andreani-origen-buscador">
 					<span class="andreani-origen-buscador__icono" aria-hidden="true">
 						<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
 					</span>
 					<input
 						type="search"
 						class="andreani-origen-buscador__input"
-						id="andreani_origen_buscador"
+						id="<?php echo esc_attr( $id . '_buscador' ); ?>"
 						placeholder="<?php esc_attr_e( 'Buscá por nombre, dirección o localidad', 'andreani-shipping' ); ?>"
-						aria-label="<?php esc_attr_e( 'Buscar sucursal de origen', 'andreani-shipping' ); ?>"
+						aria-label="<?php esc_attr_e( 'Buscar sucursal de despacho', 'andreani-shipping' ); ?>"
 						autocomplete="off"
 						data-andreani-origen-filtro
 					/>
-					<span class="andreani-origen-buscador__contador" aria-live="polite" data-andreani-origen-contador></span>
 				</div>
 
-				<div class="andreani-origen-sucursales__lista" aria-live="polite" data-andreani-origen-lista>
-					<?php $this->render_origen_opciones( $ctx['origen'], $vista ); ?>
+				<div class="andreani-despacho__lista" role="radiogroup" aria-labelledby="<?php echo esc_attr( $id . '_titulo' ); ?>" data-andreani-origen-lista>
+					<?php $this->render_origen_opciones( $ctx['origen'], $vista, $bigger ); ?>
 				</div>
-			</fieldset>
+
+				<span class="andreani-despacho__bajada" aria-live="polite" data-andreani-origen-mostrando hidden></span>
+				<button type="button" class="andr-btn andr-btn--ghost andr-btn--sm andreani-despacho__cancelar" data-andreani-origen-cancelar><?php esc_html_e( 'Cancelar', 'andreani-shipping' ); ?></button>
+			</div>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Lo que muestra la tarjeta cerrada. `codigo` vacío = se usa la recomendada.
+	 *
+	 * @return array { codigo, nombre, direccion }
+	 */
+	private function resumen_origen( $origen, $vista, $bigger ) {
+		$sufijo = $bigger ? Andreani_Origen::BIGGER : '';
+		$codigo = $this->codigo_origen_fijado( $origen, $sufijo );
+
+		if ( '' === $codigo ) {
+			return $this->sucursal_recomendada( $vista );
+		}
+
+		foreach ( $vista['sucursales'] as $sucursal ) {
+			if ( $sucursal['codigo'] === $codigo ) {
+				return $sucursal;
+			}
+		}
+
+		$nombre = (string) $origen[ 'sucursal' . $sufijo . '_nombre' ];
+
+		return array(
+			'codigo'    => $codigo,
+			'nombre'    => '' !== $nombre ? $nombre : $codigo,
+			'direccion' => (string) $origen[ 'sucursal' . $sufijo . '_direccion' ],
+		);
+	}
+
+	private function sucursal_recomendada( $vista ) {
+		return array(
+			'codigo'    => '',
+			'nombre'    => ! empty( $vista['default']['nombre'] ) ? (string) $vista['default']['nombre'] : __( 'La asigna Andreani por tu código postal', 'andreani-shipping' ),
+			'direccion' => ! empty( $vista['default']['direccion'] ) ? (string) $vista['default']['direccion'] : '',
+		);
 	}
 
 	/**
 	 * @param array $origen Origen persistido.
 	 * @param array $vista  Resultado de resolve_origen_view().
 	 */
-	private function render_origen_opciones( $origen, $vista ) {
+	private function render_origen_opciones( $origen, $vista, $bigger = false ) {
 		if ( ! $vista['disponible'] ) {
-			?>
-			<p class="andreani-origen-estado andreani-origen-estado--vacio"><?php echo esc_html( $vista['mensaje'] ); ?></p>
-			<?php
 			return;
 		}
 
-		$seleccionada   = Andreani_Origen::MODO_FIJADA === $origen['modo'] ? (string) $origen['sucursal_codigo'] : '';
+		$sufijo         = $bigger ? Andreani_Origen::BIGGER : '';
+		$seleccionada   = $this->codigo_origen_fijado( $origen, $sufijo );
 		$default_codigo = isset( $vista['default']['codigo'] ) ? (string) $vista['default']['codigo'] : '';
 
-		$fijadas = array();
-		$resto   = array();
+		$resto = array();
 		foreach ( $vista['sucursales'] as $sucursal ) {
-			if ( '' !== $seleccionada && $sucursal['codigo'] === $seleccionada ) {
-				$fijadas[] = $sucursal;
-				continue;
-			}
-			if ( '' !== $default_codigo && $sucursal['codigo'] === $default_codigo ) {
+			if ( $sucursal['codigo'] === $seleccionada || ( '' !== $default_codigo && $sucursal['codigo'] === $default_codigo ) ) {
 				continue;
 			}
 			$resto[] = $sucursal;
 		}
 		?>
-		<input type="hidden" name="andreani_origen[sucursal_presente]" value="1" />
-
-		<?php foreach ( $fijadas as $sucursal ) : ?>
-			<?php $this->render_origen_opcion_sucursal( $sucursal, $seleccionada ); ?>
-		<?php endforeach; ?>
-
-		<label class="andr-card andreani-origen-opcion andreani-origen-opcion--auto">
-			<input type="radio" name="andreani_origen[sucursal_codigo]" value="" <?php checked( '', $seleccionada ); ?> />
-			<span class="andreani-origen-opcion__cuerpo">
-				<?php if ( ! empty( $vista['default']['nombre'] ) ) : ?>
-					<span class="andreani-origen-opcion__titulo">
-						<?php echo esc_html( $vista['default']['nombre'] ); ?>
-						<span class="andreani-origen-opcion__tag"><?php esc_html_e( 'Por defecto', 'andreani-shipping' ); ?></span>
-					</span>
-					<?php if ( ! empty( $vista['default']['direccion'] ) ) : ?>
-						<span class="andreani-origen-opcion__detalle"><?php echo esc_html( $vista['default']['direccion'] ); ?></span>
-					<?php endif; ?>
-					<span class="andreani-origen-opcion__detalle"><?php esc_html_e( 'Es la que Andreani asigna para tu código postal. Si cambia, se actualiza sola.', 'andreani-shipping' ); ?></span>
-				<?php else : ?>
-					<span class="andreani-origen-opcion__titulo"><?php esc_html_e( 'Por defecto — la asigna Andreani por tu código postal', 'andreani-shipping' ); ?></span>
-				<?php endif; ?>
-			</span>
-		</label>
-
-		<?php foreach ( $resto as $sucursal ) : ?>
-			<?php $this->render_origen_opcion_sucursal( $sucursal, $seleccionada ); ?>
-		<?php endforeach; ?>
+		<input type="hidden" name="<?php echo esc_attr( 'andreani_origen[sucursal' . $sufijo . '_presente]' ); ?>" value="1" />
 		<?php
+		$this->render_origen_opcion( $this->sucursal_recomendada( $vista ), $seleccionada, $sufijo, isset( $vista['default']['codigo'] ) ? (string) $vista['default']['codigo'] : '' );
+
+		if ( '' !== $seleccionada ) {
+			$this->render_origen_opcion( $this->resumen_origen( $origen, $vista, $bigger ), $seleccionada, $sufijo );
+		}
+
+		foreach ( $resto as $sucursal ) {
+			$this->render_origen_opcion( $sucursal, $seleccionada, $sufijo );
+		}
 	}
 
-	private function render_origen_opcion_sucursal( $sucursal, $seleccionada ) {
+	private function codigo_origen_fijado( $origen, $sufijo ) {
+		return Andreani_Origen::MODO_FIJADA === $origen[ 'modo' . $sufijo ] ? (string) $origen[ 'sucursal' . $sufijo . '_codigo' ] : '';
+	}
+
+	/**
+	 * @param array       $sucursal    codigo ('' en la recomendada), nombre y direccion.
+	 * @param string|null $recomendada Código real de la recomendada; null en las demás.
+	 */
+	private function render_origen_opcion( $sucursal, $seleccionada, $sufijo, $recomendada = null ) {
+		$es_recomendada = null !== $recomendada;
 		?>
-		<label class="andr-card andreani-origen-opcion">
-			<input type="radio" name="andreani_origen[sucursal_codigo]" value="<?php echo esc_attr( $sucursal['codigo'] ); ?>" <?php checked( $sucursal['codigo'], $seleccionada ); ?> />
+		<label class="andr-card andreani-origen-opcion<?php echo $es_recomendada ? ' andreani-origen-opcion--auto' : ''; ?>"<?php echo $es_recomendada ? ' data-codigo="' . esc_attr( $recomendada ) . '"' : ''; ?>>
+			<input type="radio" name="<?php echo esc_attr( 'andreani_origen[sucursal' . $sufijo . '_codigo]' ); ?>" value="<?php echo esc_attr( $sucursal['codigo'] ); ?>" <?php checked( $sucursal['codigo'], $seleccionada ); ?> />
 			<span class="andreani-origen-opcion__cuerpo">
-				<span class="andreani-origen-opcion__titulo"><?php echo esc_html( $sucursal['nombre'] ); ?></span>
+				<span class="andreani-origen-opcion__titulo">
+					<span class="andreani-origen-opcion__nombre"><?php echo esc_html( $sucursal['nombre'] ); ?></span>
+					<?php if ( $es_recomendada ) : ?>
+						<span class="andreani-origen-opcion__tag"><?php esc_html_e( 'Recomendada', 'andreani-shipping' ); ?></span>
+					<?php endif; ?>
+				</span>
 				<?php if ( '' !== $sucursal['direccion'] ) : ?>
-					<span class="andreani-origen-opcion__detalle"><?php echo esc_html( $sucursal['direccion'] ); ?></span>
+					<span class="andreani-origen-opcion__detalle andreani-origen-opcion__direccion"><?php echo esc_html( $sucursal['direccion'] ); ?></span>
 				<?php endif; ?>
 			</span>
 			<?php if ( '' !== $sucursal['direccion'] ) : ?>
@@ -878,8 +1095,10 @@ class Andreani_Shipping extends WC_Shipping_Method {
 				</a>
 			<?php endif; ?>
 		</label>
-		<input type="hidden" name="<?php echo esc_attr( 'andreani_origen[sucursales][' . $sucursal['codigo'] . '][nombre]' ); ?>" value="<?php echo esc_attr( $sucursal['nombre'] ); ?>" />
-		<input type="hidden" name="<?php echo esc_attr( 'andreani_origen[sucursales][' . $sucursal['codigo'] . '][direccion]' ); ?>" value="<?php echo esc_attr( $sucursal['direccion'] ); ?>" />
+		<?php if ( ! $es_recomendada ) : ?>
+			<input type="hidden" name="<?php echo esc_attr( 'andreani_origen[sucursales' . $sufijo . '][' . $sucursal['codigo'] . '][nombre]' ); ?>" value="<?php echo esc_attr( $sucursal['nombre'] ); ?>" />
+			<input type="hidden" name="<?php echo esc_attr( 'andreani_origen[sucursales' . $sufijo . '][' . $sucursal['codigo'] . '][direccion]' ); ?>" value="<?php echo esc_attr( $sucursal['direccion'] ); ?>" />
+		<?php endif; ?>
 		<?php
 	}
 
@@ -889,7 +1108,7 @@ class Andreani_Shipping extends WC_Shipping_Method {
 	 * @param array $ctx Contexto de la pantalla.
 	 * @return array { disponible, mensaje, sucursales, default }
 	 */
-	private function resolve_origen_view( $ctx ) {
+	private function resolve_origen_view( $ctx, $bigger = false ) {
 		$vista = array(
 			'disponible' => false,
 			'mensaje'    => '',
@@ -904,7 +1123,7 @@ class Andreani_Shipping extends WC_Shipping_Method {
 
 		$cp = (string) $ctx['cp_origen'];
 		if ( '' === $cp || ! Andreani_Postcode::is_valid( $cp ) ) {
-			$vista['mensaje'] = __( 'Cargá un código postal de origen válido y guardá para ver las sucursales disponibles.', 'andreani-shipping' );
+			$vista['mensaje'] = __( 'Completá tu dirección para ver las sucursales.', 'andreani-shipping' );
 			return $vista;
 		}
 
@@ -913,10 +1132,12 @@ class Andreani_Shipping extends WC_Shipping_Method {
 			return $vista;
 		}
 
-		$sucursales = Andreani_Api_Manager::get_sucursales_origen( $cp );
+		$sucursales = Andreani_Api_Manager::get_sucursales_origen( $cp, null, null, $bigger );
 
 		if ( null === $sucursales || is_wp_error( $sucursales ) || empty( $sucursales['details'] ) ) {
-			$vista['mensaje'] = __( 'No encontramos sucursales habilitadas como origen para tu código postal. Tus envíos van a salir con la sucursal que asigne Andreani.', 'andreani-shipping' );
+			$vista['mensaje'] = $bigger
+				? __( 'No encontramos sucursales que reciban envíos Bigger para tu código postal. Andreani asigna la sucursal.', 'andreani-shipping' )
+				: __( 'No encontramos sucursales habilitadas como origen para tu código postal. Tus envíos van a salir con la sucursal que asigne Andreani.', 'andreani-shipping' );
 			return $vista;
 		}
 
@@ -928,7 +1149,7 @@ class Andreani_Shipping extends WC_Shipping_Method {
 			);
 		}
 
-		$predeterminada = Andreani_Api_Manager::get_origen_predeterminado( $cp );
+		$predeterminada = Andreani_Api_Manager::get_origen_predeterminado( $cp, $bigger );
 		if ( is_array( $predeterminada ) && ! empty( $predeterminada['descripcion'] ) ) {
 			$vista['default'] = array(
 				'codigo'    => isset( $predeterminada['codigo'] ) ? (string) $predeterminada['codigo'] : '',
@@ -1429,16 +1650,20 @@ class Andreani_Shipping extends WC_Shipping_Method {
 			$cambio_cp         = $cp_origen !== $cp_previo;
 
 			if ( $cambio_credencial || $cambio_cp ) {
-				$motivo = $cambio_credencial
-					? __( 'cambió la credencial', 'andreani-shipping' )
-					: __( 'cambió el código postal de origen', 'andreani-shipping' );
+				if ( $cambio_credencial ) {
+					if ( Andreani_Origen::reset_pin( __( 'cambió la credencial', 'andreani-shipping' ) ) ) {
+						Andreani_Utils::show_warning_message( __( 'Cambiaste la credencial, así que tus sucursales volvieron a la recomendada. Si querés otra, elegila de nuevo.', 'andreani-shipping' ) );
+					}
+				} else {
+					$respuesta = isset( $post_data['andreani_origen']['cp_respuesta'] )
+						? sanitize_text_field( (string) $post_data['andreani_origen']['cp_respuesta'] )
+						: '';
 
-				if ( Andreani_Origen::reset_pin( $motivo ) ) {
-					Andreani_Utils::show_warning_message(
-						$cambio_credencial
-							? __( 'Cambiaste la credencial, así que la sucursal de origen volvió a Automática. Si querés fijar una, elegila de nuevo.', 'andreani-shipping' )
-							: __( 'Cambiaste el código postal de origen, así que la sucursal de origen volvió a Automática. Si querés fijar una, elegila de nuevo.', 'andreani-shipping' )
-					);
+					$post_origen = isset( $post_data['andreani_origen'] ) ? $post_data['andreani_origen'] : array();
+
+					if ( $this->conservar_sucursales( $cp_previo, $cp_origen, $respuesta, $post_origen ) ) {
+						Andreani_Utils::show_warning_message( __( 'Cambiaste el código postal y tus sucursales se mantuvieron. Podés cambiarlas en la pestaña Origen.', 'andreani-shipping' ) );
+					}
 				}
 
 				Andreani_Cache_Service::clear_origen();

@@ -75,8 +75,14 @@ $box_row = static function ( $index, $number, $name, $values ) use ( $strings, $
 
 	<div class="andr-dispatch__body" id="andreani-despacho-body"<?php echo $open ? '' : ' hidden'; ?>>
 
+	<div class="andreani-flow" id="andreani-despacho-flow">
+	<?php
+	$flow_edit_url = null;
+	include ANDREANI_PLUGIN_DIR . 'includes/admin/views/dispatch-flow-read.php';
+	?>
 	<div class="andr-setup">
 	<div class="andr-setup__main">
+	<div data-flow-step="1">
 	<?php
 	$kind = array(
 		'prefix' => 'andreani-despacho-',
@@ -85,6 +91,8 @@ $box_row = static function ( $index, $number, $name, $values ) use ( $strings, $
 	);
 	include ANDREANI_PLUGIN_DIR . 'includes/admin/views/dispatch-kind.php';
 	?>
+	</div>
+	<div data-flow-step="2">
 
 	<?php
 	ob_start();
@@ -157,6 +165,7 @@ $box_row = static function ( $index, $number, $name, $values ) use ( $strings, $
 		</div>
 	</div>
 
+	</div>
 	<?php
 	$overflow = array(
 		'prefix' => 'andreani-despacho-',
@@ -168,6 +177,14 @@ $box_row = static function ( $index, $number, $name, $values ) use ( $strings, $
 	</div>
 	<div class="andr-setup__side">
 		<?php include ANDREANI_PLUGIN_DIR . 'includes/admin/views/dispatch-preview.php'; ?>
+	</div>
+	</div>
+	<div class="andreani-flow__nav">
+		<span class="andreani-flow__progress" data-flow-progress></span>
+		<button type="button" class="andr-btn andr-btn--ghost andr-btn--sm" data-flow-cancel><?php echo esc_html( $strings['flow_cancel'] ); ?></button>
+		<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm" data-flow-back><?php echo esc_html( $strings['flow_back'] ); ?></button>
+		<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" data-flow-next><?php echo esc_html( $strings['flow_next'] ); ?></button>
+		<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" data-flow-finish><?php echo esc_html( $strings['flow_done'] ); ?></button>
 	</div>
 	</div>
 	</div>

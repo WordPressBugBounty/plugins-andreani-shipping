@@ -40,6 +40,7 @@ class Andreani_Corpo_Api extends Andreani_Base_Api {
 		if ( '' !== $pin ) {
 			$body['branch_code_origin'] = $pin;
 		}
+		$body['branch_code_origin_bigger'] = Andreani_Origen::get_pin( true );
 
 		foreach ( Andreani_Contract_Normalizer::normalize_contratos( $contratos ) as $contrato ) {
 			$body['Contracts'][] = array(
@@ -73,7 +74,7 @@ class Andreani_Corpo_Api extends Andreani_Base_Api {
 			'postal_code' => Andreani_Postcode::normalize( $this->cp_origen ),
 		);
 
-		$pin = Andreani_Origen::get_pin();
+		$pin = Andreani_Origen::get_pin( $contract->is_bigger() );
 		if ( '' !== $pin ) {
 			$origin['code_branch'] = $pin;
 		}

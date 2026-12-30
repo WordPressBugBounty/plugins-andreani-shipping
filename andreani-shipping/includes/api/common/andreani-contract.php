@@ -47,6 +47,14 @@ class Andreani_Contract {
 		return 'sucursal' === $this->delivery_mode;
 	}
 
+	public function is_bigger() {
+		return self::is_bigger_mode( $this->delivery_mode );
+	}
+
+	public static function is_bigger_mode( $delivery_mode ) {
+		return 'bigger' === strtolower( trim( (string) $delivery_mode ) );
+	}
+
 	public function get_raw() {
 		return $this->raw;
 	}

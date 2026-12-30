@@ -1,6 +1,6 @@
 <?php
 /**
- * Partial: filas de la lista de productos y su paginación.
+ * Partial: filas de la lista de productos.
  *
  * @package AndreaniPlugin
  * @var array $items       Ítems de Andreani_Products_List::build_item().
@@ -14,13 +14,13 @@ defined( 'ABSPATH' ) || exit;
 	<div class="andreani-product-item andreani-product-item--head" aria-hidden="true">
 		<span class="andreani-product-item__select-cell"></span>
 		<span class="andreani-product-item__product"><?php esc_html_e( 'Producto', 'andreani-shipping' ); ?></span>
-		<span class="andreani-product-item__how"><?php esc_html_e( 'Cómo viaja', 'andreani-shipping' ); ?></span>
+		<span class="andreani-product-item__how"><?php esc_html_e( 'Cajas', 'andreani-shipping' ); ?></span>
 		<span class="andreani-product-item__pack"><?php esc_html_e( 'Paquete', 'andreani-shipping' ); ?></span>
 		<span class="andreani-product-item__state"><?php esc_html_e( 'Servicio', 'andreani-shipping' ); ?></span>
+		<span class="andreani-product-item__cart"></span>
 		<span class="andreani-product-item__chevron-cell"></span>
 	</div>
 	<?php foreach ( $items as $item ) : ?>
 		<?php require ANDREANI_PLUGIN_DIR . 'includes/admin/views/products-row.php'; ?>
 	<?php endforeach; ?>
 </div>
-<?php require ANDREANI_PLUGIN_DIR . 'includes/admin/views/pagination.php'; ?>

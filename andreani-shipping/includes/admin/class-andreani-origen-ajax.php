@@ -27,7 +27,7 @@ class Andreani_Origen_Ajax {
 	public function handle_sucursales() {
 		$postcode = $this->guard( self::NONCE_SUCURSALES );
 
-		$result = Andreani_Api_Manager::get_sucursales_origen( $postcode );
+		$result = Andreani_Api_Manager::get_sucursales_origen( $postcode, null, null, $this->wants_bigger() );
 
 		if ( null === $result ) {
 			wp_send_json_error(
@@ -64,7 +64,7 @@ class Andreani_Origen_Ajax {
 	public function handle_default() {
 		$postcode = $this->guard( self::NONCE_DEFAULT );
 
-		$result = Andreani_Api_Manager::get_origen_predeterminado( $postcode );
+		$result = Andreani_Api_Manager::get_origen_predeterminado( $postcode, $this->wants_bigger() );
 
 		if ( null === $result || is_wp_error( $result ) ) {
 			wp_send_json_error(
@@ -81,6 +81,11 @@ class Andreani_Origen_Ajax {
 				'direccion' => isset( $result['direccion'] ) ? (string) $result['direccion'] : '',
 			)
 		);
+	}
+
+	private function wants_bigger() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verificado en guard().
+		return isset( $_POST['bigger'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['bigger'] ) );
 	}
 
 	/**

@@ -5,7 +5,7 @@ Copyright: 2025 Andreani.com
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.15
+Stable tag: 1.9.0
 Contributors: integracionandreani
 Donate link:
 Tags: woocommerce, shipping, andreani, envio, etiquetas
@@ -17,6 +17,14 @@ Cotizá tarifas, generá envíos, imprimí etiquetas y seguí tus pedidos con An
 Plugin **oficial de Andreani** para WooCommerce. Tus clientes cotizan y eligen Andreani en el checkout, y vos generás los envíos, imprimís las etiquetas y seguís cada pedido sin salir de tu panel. Y antes de vender, ves cómo viaja cada producto: con qué servicio, en cuántas cajas y cuánto cuesta.
 
 **Para tiendas con envíos en Argentina.** Funciona para clientes **PyME, Corporativos y Middle Market**.
+
+= Novedades de la versión 1.9.0 =
+
+* **Sucursal para envíos grandes** — elegís en qué sucursal despachás los envíos Bigger, aparte de la de Paquetería. Te recomendamos la más cercana que los recibe.
+* **Sabés dónde llevar cada envío** — el detalle de un envío Bigger te dice en qué sucursal despacharlo.
+* **Ver mis envíos más claro** — destinatario a la vista, un solo estado por envío y filtros por fecha, estado y servicio.
+* **Carrito de prueba** — en Mis productos, armá un pedido y mirá cuántas cajas lleva, con qué servicio viaja y cuánto cuesta.
+* **Cómo viaja cada producto** — lo leés en una frase y lo cambiás de a una pregunta.
 
 = Novedades de la versión 1.8.7 =
 
@@ -376,6 +384,14 @@ La actualización a 1.5.0 es transparente — el upgrader corre automáticamente
 
 == Changelog ==
 
+= 1.9.0 =
+* Agregado: sucursal de origen propia para los envíos Bigger, con la más cercana que los recibe como recomendada
+* Agregado: el detalle de un envío Bigger indica en qué sucursal despacharlo
+* Agregado: carrito de prueba en Mis productos, con las cajas, el servicio y la tarifa de un pedido de ejemplo
+* Mejora: Ver mis envíos muestra el destinatario y un solo estado por envío, con filtros por fecha, estado y servicio
+* Mejora: el detalle de cada producto explica cómo viaja y se cambia de a una pregunta
+* Mejora: al cambiar el código postal de origen se pregunta antes de cambiar las sucursales
+
 = 1.8.15 =
 * Corregido: el análisis del catálogo en Mis productos avanza desde la pantalla cuando el sitio no ejecuta las tareas en segundo plano
 * Mejorado: barra de progreso con porcentaje y tiempo estimado, y botón para analizar ahora
@@ -635,6 +651,9 @@ La actualización a 1.5.0 es transparente — el upgrader corre automáticamente
 * Versión inicial publicada en el repositorio de WordPress
 
 == Upgrade Notice ==
+
+= 1.9.0 =
+Sucursal de origen propia para envíos Bigger, nueva vista de Ver mis envíos y carrito de prueba en Mis productos.
 
 = 1.8.14 =
 La caja guardada en Paquetes guardados ahora solo se recomienda: la cotización y el alta usan las medidas de los productos.

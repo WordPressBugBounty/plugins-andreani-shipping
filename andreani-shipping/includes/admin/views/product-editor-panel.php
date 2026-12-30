@@ -14,20 +14,18 @@ $strings = Andreani_Product_Bultos::get_ui_strings();
 
 ?>
 <div id="andreani-product-editor-holder" hidden>
-<div id="andreani-product-editor" class="andreani-product-editor">
+<div id="andreani-product-editor" class="andreani-product-editor andreani-flow is-reading">
 	<input type="hidden" id="andreani-edit-product-id" value="" />
 	<div class="andr-pem andr-tabs">
-		<div class="andr-pem__bar">
-			<div class="andr-pem__product">
-				<span class="andr-pem__product-name" id="andreani-edit-product-name"></span>
-				<span class="andr-badge andr-badge--warning" id="andreani-edit-bigger-status"><?php echo esc_html( $strings['box_status_missing'] ); ?></span>
-				<a class="andr-pem__product-link" id="andreani-edit-product-link" href="#" target="_blank" rel="noopener" hidden><?php esc_html_e( 'Editar en WooCommerce', 'andreani-shipping' ); ?> &#8599;</a>
-			</div>
-		</div>
+		<?php
+		$flow_edit_url = '';
+		include ANDREANI_PLUGIN_DIR . 'includes/admin/views/dispatch-flow-read.php';
+		?>
 
 		<div class="andr-tabs__panel andr-tabs__panel--active" data-panel="pem-config" role="tabpanel">
 			<div class="andr-pem__cols">
 				<div class="andr-pem__col andr-pem__col--data">
+					<div data-flow-step="1">
 					<?php
 					$kind = array(
 						'prefix' => 'andreani-edit-',
@@ -36,6 +34,8 @@ $strings = Andreani_Product_Bultos::get_ui_strings();
 					);
 					include ANDREANI_PLUGIN_DIR . 'includes/admin/views/dispatch-kind.php';
 					?>
+					</div>
+					<div data-flow-step="2">
 
 				<?php
 				$stack = array(
@@ -97,6 +97,7 @@ $strings = Andreani_Product_Bultos::get_ui_strings();
 					</div>
 				</section>
 				</div>
+				</div>
 				<?php
 				$overflow = array(
 					'prefix' => 'andreani-edit-',
@@ -115,16 +116,6 @@ $strings = Andreani_Product_Bultos::get_ui_strings();
 
 				<div class="andr-pem__col andr-pem__col--result">
 					<?php include ANDREANI_PLUGIN_DIR . 'includes/admin/views/dispatch-preview.php'; ?>
-					<div class="andr-pem__quote">
-						<div class="andr-quote-row">
-							<label class="andr-quote-field andr-quote-field--cp">
-								<span class="andr-quote-field__label"><?php esc_html_e( 'CP destino', 'andreani-shipping' ); ?></span>
-								<input type="text" id="andreani-edit-quote-cp" maxlength="10" placeholder="<?php esc_attr_e( 'Ej: 1425', 'andreani-shipping' ); ?>" />
-							</label>
-							<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" id="andreani-edit-quote-submit"><?php esc_html_e( 'Cotizar', 'andreani-shipping' ); ?></button>
-						</div>
-						<div id="andreani-edit-quote-results" class="andreani-quote-results" data-stale-text="<?php esc_attr_e( 'Volvé a cotizar', 'andreani-shipping' ); ?>" aria-live="polite" hidden></div>
-					</div>
 				</div>
 			</div>
 		</div>
@@ -149,8 +140,13 @@ $strings = Andreani_Product_Bultos::get_ui_strings();
 			<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm" id="andreani-edit-discard-go"><?php esc_html_e( 'Guardar igual', 'andreani-shipping' ); ?></button>
 			<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" id="andreani-edit-discard-cancel"><?php esc_html_e( 'Cancelar', 'andreani-shipping' ); ?></button>
 		</div>
-		<button type="button" class="andr-btn andr-btn--ghost andr-btn--sm" id="andreani-product-edit-cancel"><?php esc_html_e( 'Cancelar', 'andreani-shipping' ); ?></button>
-		<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" id="andreani-product-edit-save"><?php esc_html_e( 'Guardar', 'andreani-shipping' ); ?></button>
+		<div class="andreani-flow__nav">
+			<span class="andreani-flow__progress" data-flow-progress></span>
+			<button type="button" class="andr-btn andr-btn--ghost andr-btn--sm" data-flow-cancel><?php echo esc_html( $strings['flow_cancel'] ); ?></button>
+			<button type="button" class="andr-btn andr-btn--secondary andr-btn--sm" data-flow-back><?php echo esc_html( $strings['flow_back'] ); ?></button>
+			<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" data-flow-next><?php echo esc_html( $strings['flow_next'] ); ?></button>
+		<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" data-flow-finish id="andreani-product-edit-save"><?php esc_html_e( 'Guardar', 'andreani-shipping' ); ?></button>
+		</div>
 	</div>
 </div>
 </div>

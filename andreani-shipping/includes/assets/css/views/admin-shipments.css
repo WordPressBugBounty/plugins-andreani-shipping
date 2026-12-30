@@ -22,15 +22,6 @@
 	margin-bottom: var(--andr-sp-3);
 }
 
-.andreani-search-row .andreani-quick-filters {
-	margin: 0;
-	flex: 1 1 auto;
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--andr-sp-2);
-	align-items: center;
-}
-
 .andreani-search-row .search-box,
 .andreani-search-row > .button,
 .andreani-search-row > a.button {
@@ -463,6 +454,10 @@
 	border-bottom-right-radius: var(--andr-radius-card);
 }
 
+.andreani-shipments-wrap .wp-list-table td.column-service {
+	color: var(--andr-color-text-strong);
+}
+
 .andreani-shipments-wrap .wp-list-table td {
 	padding: var(--andr-sp-3) var(--andr-sp-3);
 	border-bottom: 1px solid var(--andr-color-border-soft);
@@ -475,9 +470,7 @@
 .andreani-shipments-wrap .wp-list-table .column-cb,
 .andreani-shipments-wrap .wp-list-table .column-date,
 .andreani-shipments-wrap .wp-list-table .column-order_number,
-.andreani-shipments-wrap .wp-list-table .column-destination,
 .andreani-shipments-wrap .wp-list-table .column-service,
-.andreani-shipments-wrap .wp-list-table .column-payment,
 .andreani-shipments-wrap .wp-list-table .column-status,
 .andreani-shipments-wrap .wp-list-table .column-tracking,
 .andreani-shipments-wrap .wp-list-table .column-actions,
@@ -488,16 +481,17 @@
 
 .andreani-shipments-wrap .wp-list-table .column-customer {
 	width: auto;
-	max-width: 0;
-	overflow: hidden;
 }
 
-.andreani-shipments-wrap .column-service,
-.andreani-shipments-wrap .column-payment,
-.andreani-shipments-wrap .column-status { text-align: center; }
-.andreani-shipments-wrap .column-payment .andreani-payment--na {
-	color: var(--andr-color-text-disabled);
+/* Las celdas ignoran min-width: este relleno es el ancho mínimo que ninguna otra columna puede quitar. */
+.andreani-shipments-wrap .wp-list-table thead th.column-customer::after {
+	content: "";
+	display: block;
+	width: 176px;
 }
+
+.andreani-shipments-wrap .column-service { text-align: left; }
+.andreani-shipments-wrap .column-status { text-align: center; }
 .andreani-shipments-wrap .column-actions { text-align: right; }
 .andreani-shipments-wrap .column-expand { padding-left: 0; padding-right: var(--andr-sp-2); }
 .andreani-shipments-wrap td.column-expand .andreani-order-number__chevron { margin-left: auto; }
@@ -615,43 +609,29 @@
 	color: var(--andr-color-info-strong);
 }
 
-/* Columna Cliente: nombre en una línea con ellipsis; el email vive en el detalle. */
+/* Columna Destinatario: width 0 + min-width 100% para que un texto largo no ensanche la columna. */
+.andreani-customer {
+	width: 0;
+	min-width: 100%;
+}
+
+.andreani-customer__name,
+.andreani-customer__address {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	line-height: 1.4;
+}
+
 .andreani-customer__name {
 	font-size: var(--andr-text-md);
 	font-weight: var(--andr-fw-medium);
 	color: var(--andr-color-text-strong);
-	line-height: 1.4;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
-/* Columna Destino: línea principal con calle + número, línea secundaria muted
- * con ciudad/provincia/CP. Cae a "—" si no hay datos. */
-.andreani-destination {
-	max-width: 220px;
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-.andreani-destination__line {
-	font-size: var(--andr-text-base);
-	color: var(--andr-color-text-strong);
-	line-height: 1.3;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.andreani-destination__line--muted {
+.andreani-customer__address {
 	font-size: var(--andr-text-sm);
 	color: var(--andr-color-text-meta);
-}
-
-.andreani-destination--empty {
-	color: var(--andr-color-text-disabled);
 }
 
 /* Fila con error de creación: barra lateral roja discreta (no se ve si la
@@ -756,7 +736,6 @@
 
 .andreani-identifier__value {
 	flex: 1 1 auto;
-	max-width: 150px;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -810,7 +789,6 @@
 	fill: none;
 }
 
-.andreani-shipments-wrap .wp-list-table .andr-badge--icon-only,
 .andreani-shipments-wrap .wp-list-table .andr-status--icon-only {
 	max-width: 100%;
 	white-space: nowrap;
@@ -818,7 +796,6 @@
 	text-align: left;
 }
 
-.andreani-shipments-wrap .wp-list-table .andr-badge--icon-only::after,
 .andreani-shipments-wrap .wp-list-table .andr-status--icon-only::after {
 	content: attr(data-label);
 	min-width: 0;
@@ -826,10 +803,6 @@
 	text-overflow: ellipsis;
 }
 
-.andreani-shipments-wrap .wp-list-table th.column-service,
-.andreani-shipments-wrap .wp-list-table td.column-service,
-.andreani-shipments-wrap .wp-list-table th.column-payment,
-.andreani-shipments-wrap .wp-list-table td.column-payment,
 .andreani-shipments-wrap .wp-list-table th.column-status,
 .andreani-shipments-wrap .wp-list-table td.column-status {
 	text-align: center;
@@ -837,19 +810,9 @@
 
 .andreani-cell--empty,
 .andreani-tracking--empty,
-.andreani-destination--empty,
 .andreani-actions--empty {
 	color: var(--andr-color-text-disabled);
 	font-size: var(--andr-text-xs);
-}
-
-.andreani-destination {
-	font-size: var(--andr-text-xs);
-	color: var(--andr-color-text-subtle);
-	display: block;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .andreani-actions {
@@ -1336,175 +1299,6 @@
 	}
 }
 
-/* QUICK FILTER CHIPS — combinables con un chip "Limpiar". */
-.andreani-quick-filters {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--andr-sp-2);
-	align-items: center;
-	margin: var(--andr-sp-3) 0;
-	font-family: var(--andr-font-body);
-}
-
-/* Cada grupo de chips (date / status / tracking) — chips juntos con gap chico,
- * separación visual con divider vertical entre grupos. Dentro del grupo es
- * mutual exclusive (el JS destilda los demás al activar uno). */
-.andreani-quick-filters__group {
-	display: inline-flex;
-	flex-wrap: wrap;
-	gap: var(--andr-sp-1);
-	align-items: center;
-}
-
-.andreani-quick-filters__divider {
-	display: inline-block;
-	width: 1px;
-	height: 18px;
-	background: var(--andr-color-border-strong);
-	margin: 0 var(--andr-sp-1);
-	flex-shrink: 0;
-}
-
-.andreani-date-range {
-	gap: var(--andr-sp-2);
-}
-
-.andreani-date-range__field {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--andr-sp-1);
-	font-size: var(--andr-text-sm);
-	color: var(--andr-color-text-subtle);
-	cursor: pointer;
-}
-
-.andreani-date-range__label {
-	min-width: 44px;
-	font-weight: var(--andr-fw-medium);
-}
-
-.andreani-date-range__input {
-	box-sizing: border-box;
-	height: var(--andr-control-h-sm);
-	padding: 0 var(--andr-sp-3);
-	border: 1px solid var(--andr-color-border-input);
-	border-radius: var(--andr-radius-button);
-	background: var(--andr-color-surface);
-	font-size: var(--andr-text-base);
-	color: var(--andr-color-text-strong);
-	font-family: inherit;
-	line-height: 1;
-	min-height: var(--andr-control-h-sm);
-	transition: border-color var(--andr-transition-fast);
-}
-
-input[type="date"].andreani-date-range__input {
-	height: var(--andr-control-h-sm);
-	min-height: var(--andr-control-h-sm);
-	padding: 0 var(--andr-sp-3);
-	border-radius: var(--andr-radius-button);
-	box-shadow: none;
-}
-
-.andreani-date-range__input:hover {
-	border-color: var(--andr-color-text-subtle);
-}
-
-.andreani-date-range__input:focus {
-	outline: none;
-	border-color: var(--andr-color-brand);
-	box-shadow: 0 0 0 2px var(--andr-color-brand-soft, rgba(0, 0, 0, 0.08));
-}
-
-.andreani-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--andr-sp-1);
-	padding: 4px var(--andr-sp-3);
-	background: var(--andr-color-surface);
-	border: 1px solid var(--andr-color-border-strong);
-	border-radius: var(--andr-radius-pill);
-	font-size: var(--andr-text-sm);
-	font-weight: var(--andr-fw-medium);
-	color: var(--andr-color-text-subtle);
-	cursor: pointer;
-	transition: background var(--andr-transition-fast),
-				border-color var(--andr-transition-fast),
-				color var(--andr-transition-fast),
-				transform var(--andr-transition-fast);
-	line-height: var(--andr-leading-snug);
-	min-height: 28px;
-}
-
-.andreani-chip:hover {
-	background: var(--andr-color-brand-subtle);
-	border-color: var(--andr-color-brand);
-	color: var(--andr-color-brand);
-}
-
-.andreani-chip:focus-visible {
-	outline: 2px solid var(--andr-color-border-focus);
-	outline-offset: 2px;
-}
-
-.andreani-chip--active {
-	background: var(--andr-color-brand);
-	border-color: var(--andr-color-brand);
-	color: var(--andr-color-text-inverse);
-}
-
-.andreani-filters-popover .andreani-chip:not(.andreani-chip--reset) {
-	height: var(--andr-control-h-sm);
-	min-height: var(--andr-control-h-sm);
-	padding: 0 var(--andr-sp-3);
-	border-radius: var(--andr-radius-button);
-	font-size: var(--andr-text-base);
-}
-
-.andreani-filters-popover .andreani-chip.andreani-chip--active {
-	background: var(--andr-color-brand-subtle);
-	border-color: var(--andr-color-brand-subtle);
-	color: var(--andr-color-brand-strong);
-}
-
-.andreani-chip--active:hover {
-	background: var(--andr-color-brand-hover);
-	border-color: var(--andr-color-brand-hover);
-	color: var(--andr-color-text-inverse);
-}
-
-.andreani-chip--reset {
-	display: none;
-	align-items: center;
-	gap: 6px;
-	background: var(--andr-color-surface);
-	border-color: var(--andr-color-border-strong);
-	color: var(--andr-color-text-subtle);
-	font-weight: var(--andr-fw-medium);
-}
-
-.andreani-quick-filters--has-active .andreani-chip--reset {
-	display: inline-flex;
-	animation: andr-chip-fade-in 0.2s ease-out;
-}
-
-@keyframes andr-chip-fade-in {
-	from { opacity: 0; transform: scale(0.9); }
-	to   { opacity: 1; transform: scale(1); }
-}
-
-.andreani-chip--reset svg {
-	width: 14px;
-	height: 14px;
-	flex-shrink: 0;
-}
-
-.andreani-chip--reset:hover {
-	background: var(--andr-color-error-subtle);
-	border-color: var(--andr-color-error);
-	color: var(--andr-color-error-strong);
-}
-
 @media screen and (max-width: 960px) {
 	.andreani-tracking-code {
 		max-width: 80px;
@@ -1536,9 +1330,6 @@ input[type="date"].andreani-date-range__input {
 		font-size: var(--andr-text-xl);
 	}
 
-	.andreani-chip--reset {
-		margin-left: 0;
-	}
 }
 
 @media screen and (max-width: 782px) {
@@ -1597,150 +1388,72 @@ input[type="date"].andreani-date-range__input {
 		display: none !important;
 	}
 
+	.andreani-shipments-wrap .wp-list-table,
+	.andreani-shipments-wrap .wp-list-table tbody {
+		display: block;
+		width: 100%;
+	}
+
 	.andreani-shipments-wrap .wp-list-table tbody tr {
 		display: block !important;
-		position: relative;
-		margin-bottom: 12px;
-		border: 1px solid var(--andr-color-border) !important;
-		border-radius: var(--andr-radius-sm) !important;
-		background: var(--andr-color-surface) !important;
-		overflow: hidden;
-	}
-
-	.andreani-shipments-wrap .wp-list-table tbody td {
-		display: none !important;
-		padding: 12px 16px !important;
 		border: none !important;
-		border-bottom: 1px solid var(--andr-color-border-subtle) !important;
-		text-align: left !important;
 		background: var(--andr-color-surface) !important;
-		flex-direction: column !important;
-		align-items: flex-start !important;
 	}
 
-	.andreani-shipments-wrap .wp-list-table tbody td,
-	.andreani-shipments-wrap .wp-list-table tbody td * {
-		text-decoration: none !important;
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) {
+		display: grid !important;
+		grid-template-columns: 32px minmax(0, 1fr) auto auto;
+		align-items: center;
+		gap: var(--andr-sp-1) var(--andr-sp-2);
+		padding: var(--andr-sp-3) 0;
+		border-top: 1px solid var(--andr-color-border-soft) !important;
 	}
 
-	.andreani-shipments-wrap .wp-list-table tbody td > * {
-		display: block !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table tbody td.check-column {
-		display: block !important;
-		position: absolute !important;
-		top: 14px !important;
-		left: 12px !important;
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > * {
+		display: none !important;
+		grid-column: 2 / -1;
+		width: auto !important;
+		min-width: 0;
 		padding: 0 !important;
 		border: none !important;
 		background: transparent !important;
-		width: 20px !important;
-		z-index: 5;
+		text-align: left !important;
 	}
 
-	.andreani-shipments-wrap .wp-list-table tbody td.column-order_number {
-		display: block !important;
-		padding: 16px 60px 16px 44px !important;
-		background: var(--andr-color-surface-subtle) !important;
-		border-bottom: 1px solid var(--andr-color-border) !important;
-		font-weight: 600 !important;
-		font-size: 15px !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table tbody td.column-order_number a {
-		color: var(--andr-color-brand) !important;
-		text-decoration: none !important;
-	}
-
-	/* Toggle row chevron — !important necesario para vencer al CSS de WP core */
-	.andreani-shipments-wrap .wp-list-table .toggle-row {
-		position: absolute !important;
-		top: 14px !important;
-		right: 12px !important;
-		left: auto !important;
-		width: 28px !important;
-		height: 28px !important;
-		min-width: 28px !important;
-		min-height: 28px !important;
-		padding: 0 !important;
-		margin: 0 !important;
-		border: 1px solid var(--andr-color-brand) !important;
-		border-radius: var(--andr-radius-xs) !important;
-		background: var(--andr-color-surface) !important;
-		outline: none !important;
-		box-shadow: none !important;
-		cursor: pointer !important;
-		z-index: 10;
-		font-size: 0 !important;
-		line-height: 0 !important;
-		text-indent: -9999px !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table .toggle-row::after {
-		content: "" !important;
-		position: absolute !important;
-		top: 50% !important;
-		left: 50% !important;
-		width: 8px !important;
-		height: 8px !important;
-		border: solid var(--andr-color-brand) !important;
-		border-width: 0 2px 2px 0 !important;
-		transform: translate(-50%, -65%) rotate(45deg) !important;
-		transition: transform 0.2s ease !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table .toggle-row:hover {
-		background: var(--andr-color-brand-subtle) !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table tr.is-expanded .toggle-row::after {
-		transform: translate(-50%, -35%) rotate(-135deg) !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table tbody tr.is-expanded td {
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > .check-column,
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > .column-order_number,
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > .column-customer,
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > .column-status,
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > .column-tracking:has(.andreani-identifier),
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > .column-actions,
+	.andreani-shipments-wrap .wp-list-table tbody tr:not(.andreani-detail-row) > .column-expand {
 		display: block !important;
 	}
 
-	.andreani-shipments-wrap .wp-list-table tbody tr.is-expanded td.check-column {
-		display: block !important;
-		position: absolute !important;
+	.andreani-shipments-wrap .wp-list-table tbody tr > .check-column {
+		grid-area: 1 / 1;
 	}
 
-	.andreani-shipments-wrap .wp-list-table tbody tr.is-expanded td.column-order_number {
-		display: block !important;
+	.andreani-shipments-wrap .wp-list-table tbody tr > .column-order_number {
+		grid-area: 1 / 2;
 	}
 
-	/* Mantener ocultas estas columnas incluso al expandir el row */
-	.andreani-shipments-wrap .wp-list-table tbody tr.is-expanded td.column-client_type,
-	.andreani-shipments-wrap .wp-list-table tbody tr.is-expanded td.column-andreani_id,
-	.andreani-shipments-wrap .wp-list-table tbody tr.is-expanded td.column-delivery_mode {
-		display: none !important;
+	.andreani-shipments-wrap .wp-list-table tbody tr > .column-actions {
+		grid-area: 1 / 3;
+	}
+
+	.andreani-shipments-wrap .wp-list-table tbody tr > .column-expand {
+		grid-area: 1 / 4;
 	}
 
 	.andreani-shipments-wrap .wp-list-table tbody td::before {
 		display: none !important;
-		content: "" !important;
 	}
 
-	.andreani-shipments-wrap .wp-list-table tbody td.column-status {
-		display: block !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table tbody td.column-status .andr-status,
-	.andreani-shipments-wrap .wp-list-table tbody td.column-status .andreani-status {
-		display: inline-flex !important;
-		width: auto !important;
-	}
-
-	.andreani-shipments-wrap .wp-list-table tbody tr.is-expanded td.column-actions {
-		display: flex !important;
-		flex-direction: row !important;
-		gap: 8px !important;
-		padding: 12px 16px !important;
-		background: var(--andr-color-surface-subtle) !important;
-		border-top: 1px solid var(--andr-color-border) !important;
-		border-bottom: none !important;
+	.andreani-shipments-wrap .andreani-detail-row--visible > .andreani-detail-row__cell {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
 	}
 
 	.andreani-notice__body {
@@ -2128,7 +1841,7 @@ input[type="date"].andreani-date-range__input {
 
 /* ----- Detalle: layout denso operativo ----- */
 .andreani-shipments-wrap .andreani-detail {
-	padding: 20px 28px 24px;
+	padding: var(--andr-sp-2) var(--andr-sp-5) var(--andr-sp-4);
 	background: transparent;
 }
 
@@ -2137,21 +1850,13 @@ input[type="date"].andreani-date-range__input {
 	font-size: var(--andr-text-sm);
 }
 
-/* ----- HEADER (envío + síntesis inline) ----- */
-.andreani-shipments-wrap .andreani-detail__header {
-	display: flex;
-	flex-direction: column;
-	gap: var(--andr-sp-1);
-	padding-bottom: 14px;
-	border-bottom: 1px solid var(--andr-color-border);
-	margin-bottom: var(--andr-sp-4);
-}
-
 .andreani-shipments-wrap .andreani-detail__order {
 	margin: 0;
+	padding-right: var(--andr-sp-3);
 	font-family: var(--andr-font-display);
-	font-size: var(--andr-text-lg);
+	font-size: var(--andr-text-md);
 	font-weight: var(--andr-fw-medium);
+	white-space: nowrap;
 	line-height: 1.3;
 	color: var(--andr-color-text-strong);
 }
@@ -2720,7 +2425,7 @@ input[type="date"].andreani-date-range__input {
 	display: none;
 }
 
-.andreani-shipments-wrap .andreani-per-page {
+.andreani-table-foot .andreani-per-page {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
@@ -2728,13 +2433,13 @@ input[type="date"].andreani-date-range__input {
 	margin-top: var(--andr-sp-3);
 }
 
-.andreani-shipments-wrap .andreani-per-page__label {
+.andreani-table-foot .andreani-per-page__label {
 	font-size: var(--andr-text-sm);
 	color: var(--andr-color-text-muted);
 	margin-right: var(--andr-sp-1);
 }
 
-.andreani-shipments-wrap .andreani-per-page__btn {
+.andreani-table-foot .andreani-per-page__btn {
 	min-width: 36px;
 	padding: 6px 12px;
 	font-size: var(--andr-text-sm);
@@ -2747,14 +2452,14 @@ input[type="date"].andreani-date-range__input {
 	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.andreani-shipments-wrap .andreani-per-page__btn:hover {
+.andreani-table-foot .andreani-per-page__btn:hover {
 	background: var(--andr-color-brand-subtle);
 	border-color: var(--andr-color-brand);
 }
 
-.andreani-shipments-wrap .andreani-per-page__btn.is-active,
-.andreani-shipments-wrap .andreani-per-page__btn.is-active:hover,
-.andreani-shipments-wrap .andreani-per-page__btn.is-active:focus {
+.andreani-table-foot .andreani-per-page__btn.is-active,
+.andreani-table-foot .andreani-per-page__btn.is-active:hover,
+.andreani-table-foot .andreani-per-page__btn.is-active:focus {
 	background: var(--andr-color-brand) !important;
 	border-color: var(--andr-color-brand) !important;
 	color: var(--andr-color-brand-on-brand) !important;
@@ -2772,7 +2477,14 @@ input[type="date"].andreani-date-range__input {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--andr-sp-1);
-	flex: 0 1 auto;
+	flex: 1 1 190px;
+	min-width: 0;
+	max-width: 312px;
+}
+
+.andreani-toolbar__search .andreani-search-input {
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 .andreani-search-input {
@@ -3479,6 +3191,18 @@ input[type="text"].andreani-search-input {
 }
 
 /* ----- CARDS GRID (auto-fit: 1-4 columnas según ancho) ----- */
+.andreani-shipments-wrap .andreani-detail__despacho {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--andr-sp-1);
+	margin: 0 0 0 auto;
+	padding: 3px var(--andr-sp-3);
+	border-radius: var(--andr-radius-pill);
+	background: var(--andr-color-warning-subtle);
+	color: var(--andr-yellow-900);
+	font-size: var(--andr-text-sm);
+}
+
 .andreani-shipments-wrap .andreani-detail__cards-grid {
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3490,14 +3214,14 @@ input[type="text"].andreani-search-input {
 	background: var(--andr-color-surface);
 	border: 1px solid var(--andr-color-border);
 	border-radius: var(--andr-radius-card);
-	padding: 14px 18px;
+	padding: var(--andr-sp-3) var(--andr-sp-4);
 	min-width: 0;
 }
 
 .andreani-shipments-wrap .andreani-detail__card-title,
 .andreani-shipments-wrap .andreani-detail__timeline-title {
-	margin: 0 0 10px 0;
-	padding: 0 0 10px;
+	margin: 0 0 var(--andr-sp-1);
+	padding: 0 0 var(--andr-sp-2);
 	border-bottom: 1px solid var(--andr-color-border-soft);
 	font-family: var(--andr-font-display);
 	font-size: var(--andr-text-base);
@@ -3519,7 +3243,7 @@ input[type="text"].andreani-search-input {
 	display: flex;
 	align-items: flex-start;
 	gap: var(--andr-sp-2);
-	padding: 6px 0;
+	padding: 3px 0;
 	border-bottom: 1px solid var(--andr-color-border-soft);
 }
 
@@ -3587,7 +3311,7 @@ input[type="text"].andreani-search-input {
 	display: flex;
 	align-items: center;
 	gap: var(--andr-sp-2);
-	padding: 6px 0;
+	padding: 3px 0;
 	border-bottom: 1px solid var(--andr-color-border-soft);
 	font-size: var(--andr-text-base);
 	color: var(--andr-color-text-strong);
@@ -3900,15 +3624,37 @@ input[type="text"].andreani-search-input {
 }
 
 .andreani-shipments-wrap .andreani-detail__tabs {
-	margin-top: var(--andr-sp-3);
+	display: flex;
+	flex-flow: row wrap;
+	align-items: center;
+	column-gap: var(--andr-sp-2);
+}
+
+@media (max-width: 1200px) {
+	.andreani-shipments-wrap .andreani-detail__tabs > .andreani-detail__order {
+		display: none;
+	}
+}
+
+@media (max-width: 782px) {
+	.andreani-shipments-wrap .andreani-detail__tabs > .andreani-detail__despacho {
+		margin: var(--andr-sp-2) 0;
+	}
 }
 
 .andreani-shipments-wrap .andreani-detail__tabs > .andr-tabs__panel {
+	flex: 0 0 100%;
+	box-sizing: border-box;
+	min-width: 0;
 	padding: var(--andr-sp-3) 0 0;
+	border-top: 1px solid var(--andr-color-border);
 }
 
 .andreani-shipments-wrap .andreani-detail__tabs > .andr-tabs__list {
+	min-width: 0;
 	padding: 0;
+	background: transparent;
+	border-bottom: 0;
 }
 
 .andreani-shipments-wrap .andreani-detail__tabs .andreani-detail__timeline {
@@ -4124,14 +3870,6 @@ input[type="text"].andreani-search-input {
 	white-space: nowrap;
 }
 
-.andreani-shipments-wrap .andreani-order-promo {
-	margin-top: var(--andr-sp-1);
-	color: var(--andr-color-text-meta);
-	font-size: var(--andr-text-sm);
-	line-height: 1.3;
-	overflow-wrap: anywhere;
-}
-
 .andreani-shipments-wrap .andreani-order-number__type {
 	flex: none;
 	overflow: visible;
@@ -4175,51 +3913,12 @@ input[type="text"].andreani-search-input {
 }
 
 @media screen and (min-width: 783px) {
-	@container andr-ships (max-width: 1290px) {
-		.andreani-shipments-wrap .wp-list-table th.column-destination,
-		.andreani-shipments-wrap .wp-list-table td.column-destination {
-			width: 0;
-			max-width: 0;
-			padding: 0 !important;
-			border: 0 !important;
-			overflow: hidden;
-			font-size: 0;
-			line-height: 0;
-		}
-
-		.andreani-shipments-wrap .wp-list-table th.column-destination *,
-		.andreani-shipments-wrap .wp-list-table td.column-destination * {
-			display: none;
-		}
-	}
-
-	@container andr-ships (max-width: 917px) {
-		.andreani-shipments-wrap .wp-list-table th.column-tracking,
-		.andreani-shipments-wrap .wp-list-table td.column-tracking {
-			width: 0;
-			max-width: 0;
-			padding: 0 !important;
-			border: 0 !important;
-			overflow: hidden;
-			font-size: 0;
-			line-height: 0;
-		}
-
-		.andreani-shipments-wrap .wp-list-table th.column-tracking *,
-		.andreani-shipments-wrap .wp-list-table td.column-tracking * {
-			display: none;
-		}
-	}
-
 	@container andr-ships (max-width: 1054px) {
-		.andreani-shipments-wrap .wp-list-table th.column-service,
-		.andreani-shipments-wrap .wp-list-table th.column-payment,
 		.andreani-shipments-wrap .wp-list-table th.column-status {
 			padding-left: var(--andr-sp-2);
 			padding-right: var(--andr-sp-2);
 		}
 
-		.andreani-shipments-wrap .wp-list-table .andr-badge--icon-only,
 		.andreani-shipments-wrap .wp-list-table .andr-status--icon-only {
 			width: 28px;
 			height: 28px;
@@ -4227,31 +3926,12 @@ input[type="text"].andreani-search-input {
 			justify-content: center;
 		}
 
-		.andreani-shipments-wrap .wp-list-table .andr-badge--icon-only::after,
 		.andreani-shipments-wrap .wp-list-table .andr-status--icon-only::after {
 			content: none;
 		}
 	}
 
-	@container andr-ships (max-width: 693px) {
-		.andreani-shipments-wrap .wp-list-table th.column-payment,
-		.andreani-shipments-wrap .wp-list-table td.column-payment {
-			width: 0;
-			max-width: 0;
-			padding: 0 !important;
-			border: 0 !important;
-			overflow: hidden;
-			font-size: 0;
-			line-height: 0;
-		}
-
-		.andreani-shipments-wrap .wp-list-table th.column-payment *,
-		.andreani-shipments-wrap .wp-list-table td.column-payment * {
-			display: none;
-		}
-	}
-
-	@container andr-ships (max-width: 647px) {
+	@container andr-ships (max-width: 720px) {
 		.andreani-date__full {
 			display: none;
 		}
@@ -4261,13 +3941,9 @@ input[type="text"].andreani-search-input {
 		}
 	}
 
-	@container andr-ships (max-width: 647px) {
-		.andreani-shipments-wrap .wp-list-table .column-order_number {
-			width: auto;
-		}
-
-		.andreani-shipments-wrap .wp-list-table th.column-customer,
-		.andreani-shipments-wrap .wp-list-table td.column-customer {
+	@container andr-ships (max-width: 917px) {
+		.andreani-shipments-wrap .wp-list-table th.column-service,
+		.andreani-shipments-wrap .wp-list-table td.column-service {
 			width: 0;
 			max-width: 0;
 			padding: 0 !important;
@@ -4277,9 +3953,530 @@ input[type="text"].andreani-search-input {
 			line-height: 0;
 		}
 
-		.andreani-shipments-wrap .wp-list-table th.column-customer *,
-		.andreani-shipments-wrap .wp-list-table td.column-customer * {
+		.andreani-shipments-wrap .wp-list-table th.column-service *,
+		.andreani-shipments-wrap .wp-list-table td.column-service * {
 			display: none;
 		}
+
+		.andreani-shipments-wrap .andreani-identifier {
+			flex-direction: column;
+			align-items: flex-start;
+			gap: 2px;
+		}
+	}
+
+	@container andr-ships (max-width: 800px) {
+		.andreani-customer__address {
+			display: none;
+		}
+
+		.andreani-shipments-wrap .wp-list-table thead th.column-customer::after {
+			width: 110px;
+		}
+
+		.andreani-shipments-wrap .wp-list-table td,
+		.andreani-shipments-wrap .wp-list-table th {
+			padding-left: var(--andr-sp-2);
+			padding-right: var(--andr-sp-2);
+		}
+	}
+
+	@container andr-ships (max-width: 700px) {
+		.andreani-shipments-wrap .wp-list-table tbody td,
+		.andreani-shipments-wrap .wp-list-table thead th {
+			padding-left: var(--andr-sp-1);
+			padding-right: var(--andr-sp-1);
+		}
+	}
+}
+
+.andreani-toolbar__filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--andr-sp-2);
+}
+
+.andreani-pill {
+	position: relative;
+}
+
+.andreani-pill .andreani-filters-popover {
+	left: 0;
+	right: auto;
+	width: 320px;
+	max-width: calc(100vw - 32px);
+}
+
+.andreani-pill .andreani-filters-popover[hidden] {
+	display: none;
+}
+
+.andreani-filter-option {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: var(--andr-sp-3);
+	min-height: var(--andr-filter-step-h);
+	cursor: pointer;
+}
+
+.andreani-filter-option--separated {
+	margin-top: var(--andr-sp-2);
+	padding-top: var(--andr-sp-2);
+	border-top: 1px solid var(--andr-color-border);
+}
+
+.andreani-filter-option input[type="checkbox"] {
+	flex: none;
+	order: 2;
+	margin: 0;
+}
+
+.andreani-filter-option__text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.andreani-filter-option__name {
+	font-size: var(--andr-text-sm);
+	color: var(--andr-color-text-strong);
+}
+
+.andreani-filter-option__help {
+	font-size: var(--andr-text-xs);
+	color: var(--andr-color-text-subtle);
+}
+
+.andreani-table-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--andr-sp-3);
+	margin-top: var(--andr-sp-3);
+}
+
+.andreani-table-foot .andreani-per-page,
+.andreani-table-foot .andreani-pagination {
+	margin: 0;
+}
+
+.andreani-table-foot .andreani-pagination {
+	margin-left: auto;
+}
+
+@media screen and (max-width: 782px) {
+	.andreani-table-foot {
+		flex-direction: column;
+		justify-content: center;
+	}
+
+	.andreani-table-foot .andreani-pagination {
+		flex-wrap: wrap;
+		justify-content: center;
+		margin-left: 0;
+	}
+
+	.andreani-pill {
+		position: static;
+	}
+
+	.andreani-pill .andreani-filters-popover {
+		width: 100%;
+	}
+}
+
+.andreani-identifier.andreani-copy-click {
+	min-height: 28px;
+	align-items: center;
+	cursor: copy;
+}
+
+/* El tooltip con el valor solo hace falta cuando se ve recortado. */
+.andreani-identifier--tracking::after {
+	content: none;
+}
+
+.andreani-identifier--tracking.copied::after {
+	content: attr(data-copied);
+}
+
+.andreani-identifier--tracking .andreani-identifier__value {
+	overflow: visible;
+	font-weight: var(--andr-fw-semibold);
+	color: var(--andr-color-text-strong);
+}
+
+.andreani-identifier--order .andreani-identifier__value {
+	display: flex;
+	max-width: 240px;
+}
+
+.andreani-identifier__head {
+	min-width: 6ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.andreani-identifier__tail {
+	flex: 0 0 auto;
+}
+
+@media screen and (min-width: 783px) {
+	@container andr-ships (max-width: 1100px) {
+		.andreani-identifier--order .andreani-identifier__value {
+			max-width: 130px;
+		}
+	}
+}
+
+.andreani-filter-option__count {
+	order: 1;
+	font-size: var(--andr-text-xs);
+	color: var(--andr-color-text-muted);
+}
+
+.andreani-filter-option__node {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: var(--andr-filter-node);
+	height: var(--andr-filter-node);
+	border: 1px solid transparent;
+	border-radius: var(--andr-radius-pill);
+	transition: background var(--andr-transition-fast), color var(--andr-transition-fast);
+}
+
+.andreani-filter-option__node svg {
+	width: 16px;
+	height: 16px;
+}
+
+.andreani-filter-option__node svg[data-andr-thumb] {
+	width: 24px;
+	height: 24px;
+}
+
+.andreani-filter-option__node .andr-service-icon {
+	width: 20px;
+	height: 20px;
+	margin: 0;
+	object-fit: contain;
+}
+
+.andreani-filter-option input:not(:checked) ~ .andreani-filter-option__node {
+	background: var(--andr-color-surface);
+	border-color: var(--andr-color-border-input);
+	color: var(--andr-color-text-muted);
+}
+
+.andreani-filter-option input:checked ~ .andreani-filter-option__node {
+	border-color: currentColor;
+}
+
+.andreani-filter-option input:checked ~ .andreani-filter-option__node:not([class*="andr-status"]) {
+	background: var(--andr-color-brand-subtle);
+	color: var(--andr-color-brand);
+}
+
+.andreani-filter-option--step::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc(var(--andr-filter-node) / 2 - 1px);
+	width: 2px;
+	background: var(--andr-color-border);
+}
+
+.andreani-filter-option--step:first-child::before {
+	top: 50%;
+}
+
+.andreani-filter-option--step:nth-last-child(2)::before {
+	bottom: 50%;
+}
+
+.andreani-pill[data-pill="product-package"] .andreani-filters-popover__body {
+	max-height: 340px;
+	overflow-y: auto;
+}
+
+.andreani-pill[data-pill="date"] .andreani-filters-popover {
+	width: 660px;
+}
+
+.andreani-pill[data-pill="date"] .andreani-filters-popover__body {
+	max-height: none;
+}
+
+.andreani-range {
+	display: flex;
+	gap: var(--andr-sp-3);
+}
+
+.andreani-range__presets {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: var(--andr-sp-1);
+	padding-right: var(--andr-sp-3);
+	border-right: 1px solid var(--andr-color-border);
+}
+
+.andreani-range__preset {
+	min-height: var(--andr-control-h-sm);
+	padding: 0 var(--andr-sp-3);
+	border: 0;
+	border-radius: var(--andr-radius-control);
+	background: transparent;
+	color: var(--andr-color-text-strong);
+	font-family: inherit;
+	font-size: var(--andr-text-base);
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.andreani-range__preset:hover {
+	background: var(--andr-color-surface-hover);
+}
+
+.andreani-range__preset[aria-pressed="true"] {
+	background: var(--andr-color-brand-subtle);
+	color: var(--andr-color-brand-strong);
+	font-weight: var(--andr-fw-semibold);
+}
+
+.andreani-range__preset:focus-visible,
+.andreani-range .ui-datepicker a:focus-visible {
+	outline: 2px solid var(--andr-color-border-focus);
+	outline-offset: 1px;
+}
+
+.andreani-range__main {
+	flex: 1;
+	min-width: 0;
+}
+
+.andreani-range__fields {
+	display: flex;
+	gap: var(--andr-sp-3);
+	margin-bottom: var(--andr-sp-3);
+}
+
+.andreani-range__field {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--andr-sp-1);
+	min-width: 0;
+	font-size: var(--andr-text-sm);
+	color: var(--andr-color-text-subtle);
+}
+
+.andreani-range input.andreani-range__input {
+	box-sizing: border-box;
+	width: 100%;
+	height: var(--andr-control-h-sm);
+	min-height: var(--andr-control-h-sm);
+	margin: 0;
+	padding: 0 var(--andr-sp-3);
+	border: 1px solid var(--andr-color-border-input);
+	border-radius: var(--andr-radius-control);
+	font-size: var(--andr-text-base);
+}
+
+.andreani-range input.andreani-range__input:focus {
+	border-color: var(--andr-color-border-focus);
+	box-shadow: 0 0 0 1px var(--andr-color-border-focus);
+}
+
+.andreani-range input.andreani-range__input[aria-invalid="true"] {
+	border-color: var(--andr-color-error);
+	background: var(--andr-color-error-subtle);
+}
+
+/* jQuery UI pone ancho en em y display:block por style inline. */
+.andreani-range .ui-datepicker {
+	position: relative;
+	width: 100% !important;
+}
+
+.andreani-range .ui-datepicker-multi {
+	display: flex !important;
+	gap: var(--andr-sp-4);
+}
+
+.andreani-range .ui-datepicker-group {
+	flex: 1;
+	min-width: 0;
+}
+
+.andreani-range .ui-datepicker-row-break {
+	display: none;
+}
+
+.andreani-range .ui-datepicker-header {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: var(--andr-control-h-sm);
+}
+
+.andreani-range .ui-datepicker-title {
+	font-size: var(--andr-text-base);
+	font-weight: var(--andr-fw-semibold);
+	color: var(--andr-color-text-strong);
+}
+
+.andreani-range .ui-datepicker-prev,
+.andreani-range .ui-datepicker-next {
+	position: absolute;
+	top: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--andr-control-h-sm);
+	height: var(--andr-control-h-sm);
+	border-radius: var(--andr-radius-pill);
+	color: var(--andr-color-text-strong);
+	cursor: pointer;
+}
+
+.andreani-range .ui-datepicker-prev {
+	left: 0;
+}
+
+.andreani-range .ui-datepicker-next {
+	right: 0;
+}
+
+.andreani-range .ui-datepicker-prev:hover,
+.andreani-range .ui-datepicker-next:hover {
+	background: var(--andr-color-surface-hover);
+}
+
+.andreani-range .ui-datepicker-prev.ui-state-disabled,
+.andreani-range .ui-datepicker-next.ui-state-disabled {
+	background: transparent;
+	color: var(--andr-color-text-disabled);
+	cursor: default;
+}
+
+.andreani-range .ui-datepicker-prev span,
+.andreani-range .ui-datepicker-next span {
+	width: 8px;
+	height: 8px;
+	overflow: hidden;
+	border: solid currentColor;
+	border-width: 0 0 2px 2px;
+	font-size: 0;
+	transform: rotate(45deg);
+}
+
+.andreani-range .ui-datepicker-next span {
+	transform: rotate(-135deg);
+}
+
+.andreani-range .ui-datepicker-calendar {
+	width: 100%;
+	table-layout: fixed;
+	border-collapse: collapse;
+}
+
+.andreani-range .ui-datepicker-calendar th {
+	padding: var(--andr-sp-1) 0;
+	font-size: var(--andr-text-xs);
+	font-weight: var(--andr-fw-medium);
+	color: var(--andr-color-text-muted);
+}
+
+.andreani-range .ui-datepicker-calendar td {
+	padding: 1px 0;
+	text-align: center;
+}
+
+.andreani-range .ui-datepicker-calendar td > a,
+.andreani-range .ui-datepicker-calendar td > span {
+	display: block;
+	box-sizing: border-box;
+	height: var(--andr-control-h-sm);
+	border: 1px solid transparent;
+	border-radius: var(--andr-radius-control);
+	font-size: var(--andr-text-base);
+	line-height: 30px;
+	text-decoration: none;
+	color: var(--andr-color-text-strong);
+}
+
+.andreani-range .ui-datepicker-calendar td > a:hover {
+	background: var(--andr-color-surface-muted);
+}
+
+.andreani-range .ui-datepicker-calendar td.ui-datepicker-unselectable > span {
+	color: var(--andr-color-text-disabled);
+}
+
+.andreani-range .ui-datepicker-calendar td.ui-datepicker-today > a {
+	border-color: var(--andr-color-brand);
+	font-weight: var(--andr-fw-bold);
+}
+
+.andreani-range .ui-datepicker-calendar td.is-in-range {
+	background: var(--andr-color-brand-subtle);
+}
+
+.andreani-range .ui-datepicker-calendar td.is-start {
+	border-radius: var(--andr-radius-control) 0 0 var(--andr-radius-control);
+}
+
+.andreani-range .ui-datepicker-calendar td.is-end {
+	border-radius: 0 var(--andr-radius-control) var(--andr-radius-control) 0;
+}
+
+.andreani-range .ui-datepicker-calendar td.is-start.is-end {
+	border-radius: var(--andr-radius-control);
+}
+
+.andreani-range .ui-datepicker-calendar td.is-start > a,
+.andreani-range .ui-datepicker-calendar td.is-end > a {
+	background: var(--andr-color-brand);
+	color: var(--andr-color-text-inverse);
+}
+
+@media screen and (max-width: 782px) {
+	.andreani-shipments-wrap .andreani-toolbar__filters {
+		width: 100%;
+	}
+
+	.andreani-pill[data-pill="date"] .andreani-filters-popover {
+		width: 100%;
+	}
+
+	.andreani-range {
+		flex-direction: column;
+	}
+
+	.andreani-range__presets {
+		flex-direction: row;
+		overflow-x: auto;
+		padding: 0 0 var(--andr-sp-2);
+		border-right: 0;
+		border-bottom: 1px solid var(--andr-color-border);
+	}
+
+	.andreani-range__preset {
+		flex: none;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.andreani-filter-option__node {
+		transition: none;
 	}
 }

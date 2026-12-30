@@ -10,12 +10,7 @@ defined( 'ABSPATH' ) || exit;
 
 $active_type_info        = Andreani_Client_Type::from_id( Andreani_Api_Manager::get_client_type() );
 $historial_url           = $active_type_info ? $active_type_info->historial_url() : ANDREANI_PYME_HISTORIAL_URL;
-$andreani_stats          = Andreani_Shipments_List::get_shipment_stats();
 $andreani_has_payment    = $active_type_info && $active_type_info->has_payment_step();
-$andreani_awaiting_label = $andreani_has_payment
-	? __( 'Por pagar', 'andreani-shipping' )
-	: __( 'Listos', 'andreani-shipping' );
-$andreani_awaiting_count = $andreani_has_payment ? $andreani_stats['awaiting'] : $andreani_stats['ready'];
 ?>
 <div class="wrap andreani-shipments-wrap" data-async-load="true">
 
@@ -43,60 +38,7 @@ $andreani_awaiting_count = $andreani_has_payment ? $andreani_stats['awaiting'] :
 			</div>
 
 			<div class="andreani-toolbar__filters">
-				<button type="button" class="andreani-filter-trigger" id="andreani-filters-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="andreani-filters-popover">
-					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-					<span class="andreani-filter-trigger__label"><?php esc_html_e( 'Filtros', 'andreani-shipping' ); ?></span>
-					<span class="andreani-filter-trigger__count" hidden>0</span>
-				</button>
-
-				<div id="andreani-filters-popover" class="andreani-filters-popover" role="dialog" aria-label="<?php esc_attr_e( 'Filtros de envíos', 'andreani-shipping' ); ?>" hidden>
-					<div class="andreani-filters-popover__body">
-
-						<section class="andreani-filters-section" data-section-key="date">
-							<header class="andreani-filters-section__header">
-								<h4 class="andreani-filters-section__title"><?php esc_html_e( 'Fecha', 'andreani-shipping' ); ?></h4>
-							</header>
-							<div class="andreani-filters-section__body">
-								<div class="andreani-quick-filters__group" role="radiogroup" aria-label="<?php esc_attr_e( 'Rango rápido', 'andreani-shipping' ); ?>">
-									<button type="button" class="andreani-chip" data-quick-filter="today" data-filter-group="date" role="radio" aria-checked="false"><?php esc_html_e( 'Hoy', 'andreani-shipping' ); ?></button>
-									<button type="button" class="andreani-chip" data-quick-filter="week" data-filter-group="date" role="radio" aria-checked="false"><?php esc_html_e( 'Esta semana', 'andreani-shipping' ); ?></button>
-									<button type="button" class="andreani-chip" data-quick-filter="last-15" data-filter-group="date" role="radio" aria-checked="false"><?php esc_html_e( 'Últimos 15 días', 'andreani-shipping' ); ?></button>
-								</div>
-								<div class="andreani-date-range" role="group" aria-label="<?php esc_attr_e( 'Rango personalizado', 'andreani-shipping' ); ?>">
-									<label class="andreani-date-range__field">
-										<span class="andreani-date-range__label"><?php esc_html_e( 'Desde', 'andreani-shipping' ); ?></span>
-										<input type="date" lang="es-AR" name="andreani_date_from" class="andreani-date-range__input" value="" aria-label="<?php esc_attr_e( 'Fecha desde', 'andreani-shipping' ); ?>" />
-									</label>
-									<label class="andreani-date-range__field">
-										<span class="andreani-date-range__label"><?php esc_html_e( 'Hasta', 'andreani-shipping' ); ?></span>
-										<input type="date" lang="es-AR" name="andreani_date_to" class="andreani-date-range__input" value="" aria-label="<?php esc_attr_e( 'Fecha hasta', 'andreani-shipping' ); ?>" />
-									</label>
-								</div>
-							</div>
-						</section>
-
-						<section class="andreani-filters-section" data-section-key="status">
-							<header class="andreani-filters-section__header">
-								<h4 class="andreani-filters-section__title"><?php esc_html_e( 'Estado del envío', 'andreani-shipping' ); ?></h4>
-							</header>
-							<div class="andreani-filters-section__body">
-								<div class="andreani-quick-filters__group" role="group" aria-label="<?php esc_attr_e( 'Estado del envío', 'andreani-shipping' ); ?>">
-									<button type="button" class="andreani-chip" data-quick-filter="not_packaged" data-filter-group="status" aria-pressed="false"><?php esc_html_e( 'Por empaquetar', 'andreani-shipping' ); ?></button>
-									<button type="button" class="andreani-chip" data-quick-filter="packaged" data-filter-group="status" aria-pressed="false"><?php esc_html_e( 'Empaquetado', 'andreani-shipping' ); ?></button>
-									<button type="button" class="andreani-chip" data-quick-filter="ready" data-filter-group="status" aria-pressed="false"><?php esc_html_e( 'Listo', 'andreani-shipping' ); ?></button>
-									<button type="button" class="andreani-chip" data-quick-filter="in_transit" data-filter-group="status" aria-pressed="false"><?php esc_html_e( 'En camino', 'andreani-shipping' ); ?></button>
-									<button type="button" class="andreani-chip" data-quick-filter="delivered" data-filter-group="status" aria-pressed="false"><?php esc_html_e( 'Entregado', 'andreani-shipping' ); ?></button>
-									<button type="button" class="andreani-chip" data-quick-filter="errors" data-filter-group="status" aria-pressed="false"><?php esc_html_e( 'Con error', 'andreani-shipping' ); ?></button>
-								</div>
-							</div>
-						</section>
-
-					</div>
-					<footer class="andreani-filters-popover__footer">
-						<button type="button" class="andr-btn andr-btn--ghost andr-btn--sm" id="andreani-filters-clear"><?php esc_html_e( 'Limpiar', 'andreani-shipping' ); ?></button>
-						<button type="button" class="andr-btn andr-btn--primary andr-btn--sm" id="andreani-filters-close"><?php esc_html_e( 'Cerrar', 'andreani-shipping' ); ?></button>
-					</footer>
-				</div>
+				<?php require ANDREANI_PLUGIN_DIR . 'includes/admin/views/shipments-filters.php'; ?>
 			</div>
 
 			<div class="andreani-toolbar__utils">
@@ -134,28 +76,13 @@ $andreani_awaiting_count = $andreani_has_payment ? $andreani_stats['awaiting'] :
 			</div>
 		</div>
 
-		<div class="andreani-active-pills" id="andreani-active-pills">
-			<div class="andreani-active-pills__list" id="andreani-active-pills-list"></div>
-			<button type="button" class="andreani-active-pills__clear" id="andreani-active-pills-clear">
-				<?php esc_html_e( 'Limpiar todo', 'andreani-shipping' ); ?>
-			</button>
-		</div>
+		<?php
+		$andreani_applied_id = 'andreani-active-pills';
+		require ANDREANI_PLUGIN_DIR . 'includes/admin/views/active-pills.php';
+		?>
 
 		<div id="andreani-table-container">
 			<?php Andreani_Admin_Loader::render( '', Andreani_Admin_Loader::SIZE_LG, Andreani_Admin_Loader::shipments_phrases() ); ?>
-		</div>
-
-		<?php $current_per_page = Andreani_Shipments_List::resolve_per_page(); ?>
-		<div class="andreani-per-page" role="group" aria-label="<?php esc_attr_e( 'Cantidad por página', 'andreani-shipping' ); ?>">
-			<span class="andreani-per-page__label"><?php esc_html_e( 'Por página', 'andreani-shipping' ); ?></span>
-			<?php foreach ( Andreani_Shipments_List::PER_PAGE_OPTIONS as $opt ) : ?>
-				<button
-					type="button"
-					class="andreani-per-page__btn<?php echo $current_per_page === $opt ? ' is-active' : ''; ?>"
-					data-per-page="<?php echo esc_attr( $opt ); ?>"
-					aria-pressed="<?php echo $current_per_page === $opt ? 'true' : 'false'; ?>"
-				><?php echo esc_html( $opt ); ?></button>
-			<?php endforeach; ?>
 		</div>
 	</form>
 		</div>

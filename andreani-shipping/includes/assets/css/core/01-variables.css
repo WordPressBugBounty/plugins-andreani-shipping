@@ -182,6 +182,8 @@
 	--andr-control-h:      40px;
 	--andr-control-h-sm:   32px;
 	--andr-radius-box:     12px;
+	--andr-filter-node:    30px;
+	--andr-filter-step-h:  44px;
 	--andr-tab-h:          48px;
 	--andr-tab-inset:      14px;
 	--andr-color-border-input: var(--andr-gray-200);

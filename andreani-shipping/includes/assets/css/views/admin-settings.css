@@ -3051,32 +3051,197 @@
 	line-height: 1.5;
 }
 
-.andreani-origen-sucursales {
-	border: 0;
-	padding: 0;
-	margin: 0;
+/* Sucursales de despacho. Los bloques son display:contents para que las dos tarjetas
+   compartan fila y el panel abierto (order:1) ocupe el ancho completo debajo. */
+.andreani-despacho {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: var(--andr-sp-3);
+	align-items: stretch;
 }
 
-.andreani-origen-sucursales__lista {
+.andreani-despacho__bloque {
+	display: contents;
+}
+
+/* Sin esto los display propios de abajo le ganan al atributo hidden. */
+.andreani-despacho [hidden] {
+	display: none !important;
+}
+
+.andr-card.andreani-despacho__card {
+	gap: var(--andr-sp-2);
+	min-width: 0;
+	padding: var(--andr-sp-3);
+}
+
+.andreani-despacho__cabecera {
+	display: flex;
+	align-items: center;
+	gap: var(--andr-sp-2);
+}
+
+.andreani-despacho__cabecera .andr-service-icon {
+	flex: 0 0 auto;
+	width: 28px;
+	height: 28px;
+}
+
+.andreani-despacho__servicio,
+.andreani-despacho__resumen {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.andreani-despacho__resumen {
+	flex: 1 1 auto;
+	align-items: flex-start;
+	gap: var(--andr-sp-1);
+}
+
+.andreani-despacho__titulo {
+	font-size: var(--andr-text-sm);
+	font-weight: var(--andr-fw-bold);
+	line-height: 1.3;
+	color: var(--andr-color-text-strong);
+}
+
+.andreani-despacho__bajada {
+	font-size: var(--andr-text-xs);
+	line-height: 1.35;
+	color: var(--andr-color-text-subtle);
+}
+
+.andreani-despacho__nombre,
+.andreani-despacho__direccion {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.andreani-despacho__nombre {
+	font-size: var(--andr-text-sm);
+	font-weight: var(--andr-fw-semibold);
+	color: var(--andr-color-text-strong);
+}
+
+.andreani-despacho__direccion {
+	font-size: var(--andr-text-xs);
+	color: var(--andr-color-text-subtle);
+}
+
+.andreani-despacho__pendiente {
+	font-size: var(--andr-text-xs);
+	color: var(--andr-color-warning-strong);
+}
+
+.andreani-despacho__acciones {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--andr-sp-2);
+	margin-top: auto;
+	padding-top: var(--andr-sp-1);
+}
+
+.andreani-despacho__acciones .andreani-origen-opcion__mapa {
+	margin-left: 0;
+}
+
+.andr-card.andreani-despacho__panel {
+	order: 1;
+	grid-column: 1 / -1;
+	gap: var(--andr-sp-2);
+	padding: var(--andr-sp-3);
+}
+
+.andreani-despacho__lista {
 	display: flex;
 	flex-direction: column;
 	gap: var(--andr-sp-2);
-	margin-top: var(--andr-sp-3);
-	box-sizing: border-box;
-	max-height: 200px;
+	max-height: 320px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding: var(--andr-sp-1);
-	border: 1px solid var(--andr-color-border);
-	border-radius: var(--andr-radius-card);
-	background: var(--andr-color-surface-subtle);
+}
+
+.andreani-despacho__cancelar {
+	align-self: flex-start;
+}
+
+.andr-card.andreani-origen-dir__resumen {
+	display: none;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--andr-sp-3);
+	padding: var(--andr-sp-3);
+}
+
+.andreani-origen-dir__texto {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.andreani-origen-dir__listo {
+	display: none;
+}
+
+.andreani-origen-dir--js .andreani-origen-dir__listo {
+	display: flex;
+	width: fit-content;
+	margin: var(--andr-sp-3) 0 0 auto;
+}
+
+.andreani-origen-dir--js.andreani-origen-dir--completa:not(.andreani-origen-dir--abierta) .andr-card.andreani-origen-dir__resumen {
+	display: flex;
+}
+
+.andreani-origen-dir--js.andreani-origen-dir--completa:not(.andreani-origen-dir--abierta) .andreani-origen-dir__form {
+	display: none;
+}
+
+.andreani-origen-cambio[hidden] {
+	display: none;
+}
+
+.andreani-origen-cambio {
+	margin: 0 0 var(--andr-sp-5);
+}
+
+.andreani-origen-cambio .andr-btn-group {
+	margin-top: var(--andr-sp-2);
+}
+
+.andreani-origen-cambio p,
+.andreani-origen-cambio ul {
+	margin: var(--andr-sp-1) 0;
+}
+
+/* Sin JS la lista queda abierta y los controles que dependen de él no se muestran. */
+.andreani-despacho:not(.andreani-despacho--js) .andreani-despacho__cambiar,
+.andreani-despacho:not(.andreani-despacho--js) .andreani-despacho__cancelar,
+.andreani-despacho:not(.andreani-despacho--js) .andreani-origen-buscador {
+	display: none;
+}
+
+.andreani-despacho--js .andr-card.andreani-despacho__panel,
+.andreani-despacho .andreani-despacho__bloque--sin-lista .andr-card.andreani-despacho__panel,
+.andreani-despacho .andreani-despacho__bloque--sin-lista .andreani-despacho__cambiar {
+	display: none;
+}
+
+.andreani-despacho--js .andreani-despacho__bloque--abierto .andr-card.andreani-despacho__panel {
+	display: flex;
 }
 
 .andreani-origen-buscador {
 	display: flex;
 	align-items: center;
 	gap: var(--andr-sp-2);
-	margin-top: var(--andr-sp-3);
 	padding: 0 var(--andr-sp-3);
 	border: 1px solid var(--andr-color-border);
 	border-radius: var(--andr-radius-control);
@@ -3115,16 +3280,9 @@
 	line-height: 1.4;
 }
 
-.andreani-origen-buscador__contador {
-	flex: 0 0 auto;
-	font-size: var(--andr-text-xs);
-	color: var(--andr-color-text-muted);
-	white-space: nowrap;
-}
-
-/* Doble clase: .andreani-origen-opcion se declara despues en esta hoja y su
-   display:flex pisaria un display:none de una sola clase. */
-.andreani-origen-opcion.andreani-origen-opcion--oculta {
+/* Triple clase: .andr-card.andreani-origen-opcion (display:flex) pisaría el
+   display:none y el filtro no escondería nada. */
+.andr-card.andreani-origen-opcion.andreani-origen-opcion--oculta {
 	display: none;
 }
 

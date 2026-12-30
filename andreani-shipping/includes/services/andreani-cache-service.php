@@ -265,6 +265,7 @@ class Andreani_Cache_Service {
 		$key_data['client_type'] = Andreani_Settings_Service::get( 'hash_andreani', '' );
 		$key_data['cp_origen']   = Andreani_Settings_Service::get( 'cp_origen', '' );
 		$key_data['pin_origen']  = class_exists( 'Andreani_Origen' ) ? Andreani_Origen::get_pin() : '';
+		$key_data['pin_origen_bigger'] = class_exists( 'Andreani_Origen' ) ? Andreani_Origen::get_pin( true ) : '';
 
 		if ( isset( $package['destination']['postcode'] ) ) {
 			$key_data['postcode'] = Andreani_Postcode::normalize( $package['destination']['postcode'] );

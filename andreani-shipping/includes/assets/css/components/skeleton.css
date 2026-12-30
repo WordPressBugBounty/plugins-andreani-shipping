@@ -1,0 +1,39 @@
+/* Carga en el lugar: siluetas mientras no hay contenido y contenido anterior atenuado mientras se recalcula.
+   Las dos esperan 200 ms: una respuesta rápida no parpadea. */
+
+.andr-skeleton {
+	display: block;
+	width: 100%;
+	max-width: 420px;
+	height: var(--andr-skeleton-h, 66px);
+	border-radius: var(--andr-radius-card);
+	background: linear-gradient(90deg, var(--andr-color-surface-subtle) 30%, var(--andr-color-border-soft) 50%, var(--andr-color-surface-subtle) 70%);
+	background-size: 300% 100%;
+	opacity: 0;
+	animation: andr-skeleton-in 0s linear 0.2s forwards, andr-skeleton-shine 1.4s linear infinite;
+}
+
+@keyframes andr-skeleton-in {
+	to { opacity: 1; }
+}
+
+@keyframes andr-skeleton-shine {
+	from { background-position: 100% 0; }
+	to { background-position: 0 0; }
+}
+
+.andr-stale {
+	opacity: 0.4;
+	pointer-events: none;
+	transition: opacity 0.1s linear 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.andr-skeleton {
+		animation: andr-skeleton-in 0s linear 0.2s forwards;
+	}
+
+	.andr-stale {
+		transition-duration: 0s;
+	}
+}

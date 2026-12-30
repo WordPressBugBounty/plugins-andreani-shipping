@@ -33,7 +33,6 @@ class Andreani_Products_List {
 	 * @param array $args {
 	 *   search  string Texto a buscar.
 	 *   filter  string Filtro de Andreani_Products_Stats.
-	 *   orderby string 'title' o 'sales'.
 	 *   limit   int    Tope de filas.
 	 *   offset  int    Filas a saltear.
 	 *   count   bool   Devolver solo el total.
@@ -88,15 +87,33 @@ class Andreani_Products_List {
 			$where[] = '(' . implode( ' OR ', $parts ) . ')';
 		}
 
-		if ( ! empty( $args['unassigned'] ) ) {
-			$where[] = $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$packages = ! empty( $args['packages'] ) ? $args['packages'] : array();
+		$refs     = array_values( array_diff( $packages, array( 'unassigned' ) ) );
+		$parts    = array();
+
+		if ( ! empty( $refs ) ) {
+			$in      = implode( ', ', array_fill( 0, count( $refs ), '%s' ) );
+			$parts[] = $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+				"(EXISTS (SELECT 1 FROM {$wpdb->postmeta} br WHERE br.post_id = p.ID AND br.meta_key = %s AND br.meta_value IN ({$in}))"
+				. " OR (p.post_parent <> 0 AND NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} vm WHERE vm.post_id = p.ID AND vm.meta_key = %s)"
+				. " AND EXISTS (SELECT 1 FROM {$wpdb->postmeta} pr WHERE pr.post_id = p.post_parent AND pr.meta_key = %s AND pr.meta_value IN ({$in}))))",
+				array_merge( array( Andreani_Product_Bultos::BOX_REF_META ), $refs, array( Andreani_Product_Bultos::MODE_META, Andreani_Product_Bultos::BOX_REF_META ), $refs )
+			);
+		}
+
+		if ( in_array( 'unassigned', $packages, true ) ) {
+			$parts[] = '(' . $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 				"NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} br WHERE br.post_id = p.ID AND br.meta_key = %s AND br.meta_value <> '')"
 				. " AND (p.post_parent = 0 OR EXISTS (SELECT 1 FROM {$wpdb->postmeta} vm WHERE vm.post_id = p.ID AND vm.meta_key = %s)"
 				. " OR NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} pr WHERE pr.post_id = p.post_parent AND pr.meta_key = %s AND pr.meta_value <> ''))",
 				Andreani_Product_Bultos::BOX_REF_META,
 				Andreani_Product_Bultos::MODE_META,
 				Andreani_Product_Bultos::BOX_REF_META
-			);
+			) . ')';
+		}
+
+		if ( ! empty( $parts ) ) {
+			$where[] = '(' . implode( ' OR ', $parts ) . ')';
 		}
 
 		if ( '' !== $search ) {
@@ -111,11 +128,10 @@ class Andreani_Products_List {
 			return "SELECT COUNT(*) {$from}";
 		}
 
-		$order  = ( isset( $args['orderby'] ) && 'sales' === $args['orderby'] ) ? 'COALESCE(l.total_sales, 0) DESC, p.post_title ASC' : 'p.post_title ASC';
 		$limit  = max( 1, (int) ( isset( $args['limit'] ) ? $args['limit'] : self::PER_PAGE_DEFAULT ) );
 		$offset = max( 0, (int) ( isset( $args['offset'] ) ? $args['offset'] : 0 ) );
 
-		return "SELECT p.ID {$from} ORDER BY {$order}, p.ID ASC LIMIT {$limit} OFFSET {$offset}";
+		return "SELECT p.ID {$from} ORDER BY p.post_title ASC, p.ID ASC LIMIT {$limit} OFFSET {$offset}";
 	}
 
 	/**
@@ -162,7 +178,7 @@ class Andreani_Products_List {
 			'service' => isset( $args['service'] ) ? Andreani_Products_Stats::sanitize_list( $args['service'], Andreani_Products_Stats::SERVICES ) : array(),
 			'modes'   => isset( $args['modes'] ) ? Andreani_Products_Stats::sanitize_list( $args['modes'], Andreani_Products_Stats::MODES ) : array(),
 			'overflows' => isset( $args['overflows'] ) ? Andreani_Products_Stats::sanitize_list( $args['overflows'], Andreani_Products_Stats::OVERFLOWS ) : array(),
-			'unassigned' => ! empty( $args['unassigned'] ),
+			'packages' => isset( $args['packages'] ) ? Andreani_Products_Stats::sanitize_list( $args['packages'], self::package_values() ) : array(),
 		);
 
 		$total = self::query_total( $query );
@@ -238,6 +254,9 @@ class Andreani_Products_List {
 			'bultos_data'  => Andreani_Product_Bultos::to_store_units( Andreani_Order_Mapper::get_bultos_adicionales( $product_id ) ),
 			'boxes'        => Andreani_Product_Bultos::MODE_MULTIBULTO === $classification['mode'] ? Andreani_Product_Bultos::to_store_units( $bultos_adicionales ) : array(),
 			'apilado'      => $apilado,
+			'bigger_from'  => Andreani_Product_Bultos::OVERFLOW_SEPARATE === Andreani_Package_Builder::resolve_overflow( $product )
+				? Andreani_Package_Builder::bigger_threshold( $product )['from']
+				: 0,
 			'state'        => $classification['state'],
 			'mode'         => $classification['mode'],
 			'units_per_box' => Andreani_Package_Builder::resolve_units_per_box( $product ),
@@ -342,7 +361,7 @@ class Andreani_Products_List {
 		}
 
 		if ( $advice['box'] ) {
-			return array( 'label' => $advice['box']['name'], 'dims' => Andreani_Store_Boxes::dims_text( $advice['box'] ) . ' cm', 'store' => true );
+			return array_merge( $none, array( 'label' => $advice['box']['name'], 'dims' => Andreani_Store_Boxes::dims_text( $advice['box'] ) . ' cm', 'store' => true ) );
 		}
 
 		if ( ! $advice['suggested'] ) {
@@ -351,58 +370,57 @@ class Andreani_Products_List {
 
 		$sides = $advice['suggested'];
 
-		return array(
-			'label' => __( 'Sugerida', 'andreani-shipping' ),
-			'dims'  => '~' . $sides['w'] . '×' . $sides['d'] . '×' . $sides['h'] . ' cm',
-			'store' => false,
+		return array_merge(
+			$none,
+			array(
+				'label' => __( 'Sugerida', 'andreani-shipping' ),
+				'dims'  => '~' . $sides['w'] . '×' . $sides['d'] . '×' . $sides['h'] . ' cm',
+			)
 		);
 	}
 
 	/**
 	 * @param array $item Ítem de build_item().
-	 * @return string Cómo viaja cuando compran varias.
-	 */
-	public static function how_it_travels( array $item ) {
-		return self::how_cell( $item )['text'];
-	}
-
-	/**
-	 * @param array $item Ítem de build_item().
-	 * @return array{text:string,note:string,art:string,capacity:int} La frase de "Cómo viaja", su renglón de etiquetas, el dibujo y cuántas unidades entran por caja (0 en varias cajas).
+	 * @return array{text:string,title:string,label:string,sub:string,capacity:int} La frase larga, lo que muestra la columna "Cajas" (con su renglón de etiquetas) y cuántas unidades entran por caja (0 en varias cajas).
 	 */
 	public static function how_cell( array $item ) {
-		$strings = Andreani_Product_Bultos::get_ui_strings();
+		$strings   = Andreani_Product_Bultos::get_ui_strings();
+		$etiquetas = Andreani_Product_Bultos::overflow_supported();
+		$separate  = Andreani_Product_Bultos::OVERFLOW_SEPARATE === $item['overflow_effective'];
+		$each      = ', ' . $strings['grid_each_label'];
 
 		if ( Andreani_Product_Bultos::MODE_MULTIBULTO === $item['mode'] ) {
+			$boxes = (int) $item['bultos'] + 1;
+
 			return array(
-				'text'     => sprintf( $strings['grid_in_boxes'], (int) $item['bultos'] + 1 ),
-				'note'     => $strings['grid_each_label'],
-				'art'      => 'multi',
+				'text'     => sprintf( $strings['grid_in_boxes'], $boxes ),
+				'title'    => sprintf( $strings['grid_in_boxes'], $boxes ) . $each,
+				'label'    => sprintf( $strings['grid_boxes'], $boxes ),
+				'sub'      => $etiquetas ? sprintf( $strings['grid_labels'], $boxes ) : '',
 				'capacity' => 0,
 			);
 		}
 
-		$separate = Andreani_Product_Bultos::OVERFLOW_SEPARATE === $item['overflow_effective'];
-		$note     = $separate ? $strings['grid_each_label'] : '';
-
 		if ( Andreani_Product_Bultos::MODE_APILADO === $item['mode'] ) {
 			$capacity = (int) $item['apilado']['maxStackableUnits'];
-
-			return array(
-				'text'     => sprintf( $strings['grid_stacked'], $capacity ),
-				'note'     => $note,
-				'art'      => 'apilado',
-				'capacity' => $capacity,
-			);
+			$text     = sprintf( $strings['grid_stacked'], $capacity );
+		} else {
+			$capacity = max( 1, isset( $item['units_per_box'] ) ? (int) $item['units_per_box'] : 1 );
+			$text     = $capacity > 1 ? sprintf( $strings['grid_up_to'], $capacity ) : $strings['grid_one_per_box'];
 		}
 
-		$units = max( 1, isset( $item['units_per_box'] ) ? (int) $item['units_per_box'] : 1 );
+		// En un producto que ya es Bigger la preferencia no cambia nada: cada caja ya lleva la suya.
+		$sub = '';
+		if ( 1 === $capacity && $separate && $etiquetas && ( ! isset( $item['state'] ) || 'bigger' !== $item['state'] ) ) {
+			$sub = $strings['grid_label_unit'];
+		}
 
 		return array(
-			'text'     => $units > 1 ? sprintf( $strings['grid_up_to'], $units ) : $strings['grid_one_per_box'],
-			'note'     => $note,
-			'art'      => 'box',
-			'capacity' => $units,
+			'text'     => $text,
+			'title'    => $separate ? $text . $each : $text,
+			'label'    => $capacity > 1 ? sprintf( $strings['grid_up_to'], $capacity ) : $strings['grid_one_box'],
+			'sub'      => $sub,
+			'capacity' => $capacity,
 		);
 	}
 
@@ -415,19 +433,43 @@ class Andreani_Products_List {
 			return 0;
 		}
 
-		if ( Andreani_Product_Bultos::OVERFLOW_SEPARATE !== $item['overflow_effective'] ) {
-			return 0;
-		}
-
-		return self::how_cell( $item )['capacity'] + 1;
+		return Andreani_Product_Bultos::OVERFLOW_SEPARATE === $item['overflow_effective'] ? (int) $item['bigger_from'] : 0;
 	}
 
 	/**
-	 * @param array $item Ítem de build_item().
-	 * @return bool Si el modo de despacho del ítem merece mostrarse en la grilla.
+	 * @param string $value Valor de la opción del filtro.
+	 * @return string SVG de la opción.
 	 */
-	public static function has_how( array $item ) {
-		return Andreani_Product_Bultos::MODE_SINGLE !== $item['mode']
-			|| ( isset( $item['units_per_box'] ) && (int) $item['units_per_box'] > 1 );
+	public static function filter_icon( $value ) {
+		$paths = array(
+			Andreani_Product_Bultos::MODE_SINGLE       => '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7 12 12l8.7-5"/><path d="M12 22V12"/>',
+			Andreani_Product_Bultos::MODE_APILADO      => '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+			Andreani_Product_Bultos::MODE_MULTIBULTO   => '<rect x="8" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
+			Andreani_Product_Bultos::OVERFLOW_SEPARATE => '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><path d="M7 7h.01"/>',
+			'unassigned'                               => '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="4 3"/><path d="M12 9v6M9 12h6"/>',
+			Andreani_Products_Stats::CLASS_MISSING     => '<path d="m3 16 13-13 5 5L8 21z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/>',
+		);
+
+		return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $paths[ $value ] . '</svg>';
+	}
+
+	/**
+	 * @return string[] Ids de los paquetes guardados y 'unassigned'.
+	 */
+	public static function package_values() {
+		return array_merge( wp_list_pluck( Andreani_Store_Boxes::all(), 'id' ), array( 'unassigned' ) );
+	}
+
+	/**
+	 * @param array $box Paquete guardado, en cm.
+	 * @return string SVG que dibuja AndreaniBoxPreview.mountThumbs().
+	 */
+	public static function package_thumb( array $box ) {
+		$packages = array();
+		foreach ( Andreani_Store_Boxes::is_set( $box ) ? $box['boxes'] : array( $box ) as $piece ) {
+			$packages[] = array( 'w' => $piece['length'], 'd' => $piece['width'], 'h' => $piece['height'], 'kg' => 1, 'units' => 1, 'base' => $piece['height'], 'inc' => 0 );
+		}
+
+		return '<svg viewBox="0 0 48 48" aria-hidden="true" data-andr-thumb="' . esc_attr( wp_json_encode( $packages ) ) . '"></svg>';
 	}
 }

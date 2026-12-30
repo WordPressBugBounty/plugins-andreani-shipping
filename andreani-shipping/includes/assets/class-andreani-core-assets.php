@@ -34,6 +34,7 @@ class Andreani_Core_Assets {
 	const HANDLE_BOX_PREVIEW = 'andreani-box-preview';
 	const HANDLE_PACKAGE_PICKER = 'andreani-package-picker';
 	const HANDLE_C_PACKAGE = 'andreani-component-package';
+	const HANDLE_C_SKELETON = 'andreani-component-skeleton';
 
 	public static function get_instance() {
 		if ( null === self::$instance ) {
@@ -88,6 +89,7 @@ class Andreani_Core_Assets {
 			self::HANDLE_C_LOADER => 'loader.css',
 			self::HANDLE_C_PAGE_HEADER => 'page-header.css',
 			self::HANDLE_C_PACKAGE => 'package.css',
+			self::HANDLE_C_SKELETON => 'skeleton.css',
 		);
 
 		foreach ( $components as $handle => $file ) {

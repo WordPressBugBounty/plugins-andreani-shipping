@@ -36,6 +36,10 @@ class Andreani_Admin_Assets {
 
 		$this->enqueue_styles( $hook );
 		$this->enqueue_scripts();
+
+		if ( $this->is_andreani_page( $hook ) ) {
+			wp_enqueue_script( 'jquery-ui-datepicker' );
+		}
 	}
 
 	private function should_load_assets( $hook ) {
@@ -143,7 +147,7 @@ class Andreani_Admin_Assets {
 			wp_enqueue_style(
 				'andreani-products-table',
 				ANDREANI_PLUGIN_URL . 'includes/assets/css/views/admin-products.css',
-				array( 'andreani-shipments-table', Andreani_Core_Assets::HANDLE_C_PACKAGE ),
+				array( 'andreani-shipments-table', Andreani_Core_Assets::HANDLE_C_PACKAGE, Andreani_Core_Assets::HANDLE_C_SKELETON ),
 				ANDREANI_PLUGIN_VERSION
 			);
 			return;
@@ -209,6 +213,7 @@ class Andreani_Admin_Assets {
 			'nonce_etiqueta'      => wp_create_nonce( 'andreani_get_etiqueta' ),
 			'nonce_bulk_etiquetas' => wp_create_nonce( 'andreani_bulk_etiquetas' ),
 			'nonce_export'        => wp_create_nonce( 'andreani_export_shipments' ),
+			'status_aliases'      => Andreani_Shipments_Filters::STATUS_ALIASES,
 			'nonce_load_table'    => wp_create_nonce( 'andreani_load_shipments' ),
 			'nonce_load_detail'   => wp_create_nonce( 'andreani_load_detail' ),
 			'nonce_print_get'     => wp_create_nonce( 'andreani_get_print_settings' ),
@@ -218,7 +223,6 @@ class Andreani_Admin_Assets {
 			'nonce_test_quote'     => wp_create_nonce( 'andreani_test_quote' ),
 			'nonce_preview_bultos' => wp_create_nonce( 'andreani_preview_bultos' ),
 			'nonce_order_packing'  => wp_create_nonce( Andreani_Order_Packing::NONCE ),
-			'nonce_sim_search'     => wp_create_nonce( 'andreani_sim_search' ),
 			'nonce_simulate_cart'  => wp_create_nonce( 'andreani_simulate_cart' ),
 			'nonce_origen_sucursales' => wp_create_nonce( Andreani_Origen_Ajax::NONCE_SUCURSALES ),
 			'nonce_origen_default'    => wp_create_nonce( Andreani_Origen_Ajax::NONCE_DEFAULT ),
@@ -273,7 +277,6 @@ class Andreani_Admin_Assets {
 				'save_dims_error'          => __( 'Error al guardar las dimensiones.', 'andreani-shipping' ),
 				'quote_loading'            => __( 'Consultando tarifas de Andreani…', 'andreani-shipping' ),
 				'quote_error'              => __( 'Error al cotizar.', 'andreani-shipping' ),
-				'quote_cp_required'        => __( 'Poné un código postal', 'andreani-shipping' ),
 				'rate_home'                => __( 'A domicilio', 'andreani-shipping' ),
 				'rate_branch'              => __( 'A sucursal', 'andreani-shipping' ),
 				'rate_today'               => __( 'Llega hoy', 'andreani-shipping' ),
@@ -283,10 +286,6 @@ class Andreani_Admin_Assets {
 				'sim_remove'               => __( 'Restar una unidad', 'andreani-shipping' ),
 				'sim_add'                  => __( 'Sumar una unidad', 'andreani-shipping' ),
 				'sim_remove_line'          => __( 'Quitar del carrito', 'andreani-shipping' ),
-				'sim_missing'              => __( 'Faltan medidas', 'andreani-shipping' ),
-				'sim_no_results'           => __( 'No encontramos productos.', 'andreani-shipping' ),
-				/* translators: %d: máximo de resultados */
-				'sim_limit'                => __( 'Mostrando los primeros %d — refiná la búsqueda', 'andreani-shipping' ),
 				'sim_skipped'              => __( 'No se incluyen en la simulación por no tener medidas completas:', 'andreani-shipping' ),
 				'sim_empty_preview'        => __( 'Agregá productos para ver cómo viajan.', 'andreani-shipping' ),
 				'packing_loading'          => __( 'Armando la caja…', 'andreani-shipping' ),
@@ -317,14 +316,18 @@ class Andreani_Admin_Assets {
 				/* translators: %s: nombre del producto */
 				'packing_missing'          => __( 'No podemos sugerir una caja: %s no tiene medidas', 'andreani-shipping' ),
 				'packing_complete'         => __( 'Completar', 'andreani-shipping' ),
-				'origen_vacio'             => __( 'Cargá tu código postal de origen para ver las sucursales disponibles.', 'andreani-shipping' ),
 				'origen_cp_invalido'       => __( 'El código postal no tiene un formato válido (ej: 1425 o C1425ABC).', 'andreani-shipping' ),
 				'origen_cargando'          => __( 'Buscando sucursales…', 'andreani-shipping' ),
 				'origen_sin_resultados'    => __( 'No encontramos sucursales habilitadas como origen para ese código postal.', 'andreani-shipping' ),
+				'origen_sin_resultados_bigger' => __( 'No encontramos sucursales que reciban envíos Bigger para ese código postal.', 'andreani-shipping' ),
+				'origen_recomendada_tag'   => __( 'Recomendada', 'andreani-shipping' ),
+				'origen_para_paqueteria'   => __( 'Paquetería', 'andreani-shipping' ),
+				'origen_para_bigger'       => __( 'Envíos grandes', 'andreani-shipping' ),
+				'origen_elegida'           => __( 'Elegida por vos', 'andreani-shipping' ),
+				/* translators: 1: sucursales a la vista, 2: total de sucursales. */
+				'origen_mostrando'         => __( 'Mostrando %1$s de %2$s. Buscá para ver más.', 'andreani-shipping' ),
 				'origen_error'             => __( 'No pudimos traer las sucursales. Probá de nuevo en unos minutos.', 'andreani-shipping' ),
-				'origen_auto'              => __( 'Por defecto — la asigna Andreani por tu código postal', 'andreani-shipping' ),
-				'origen_auto_tag'          => __( 'Por defecto', 'andreani-shipping' ),
-				'origen_auto_desc'         => __( 'Es la que Andreani asigna para tu código postal. Si cambia, se actualiza sola.', 'andreani-shipping' ),
+				'origen_auto'              => __( 'La asigna Andreani por tu código postal', 'andreani-shipping' ),
 				/* translators: %s: nombre de la sucursal que Andreani asigna hoy. */
 				'origen_default'           => __( 'hoy tus envíos salen desde %s', 'andreani-shipping' ),
 				/* translators: %s: código postal cargado en la tienda. */
